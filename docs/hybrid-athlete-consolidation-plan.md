@@ -141,7 +141,7 @@ These are refinements of the phases above, not separate projects. Cycling improv
 
 **Step 0 complete:** The structural source inventory and authority map are complete. Private source exports, production database restoration, and provider coverage checks remain gates for the migrations or retirements they affect. Completion of the inventory does not imply that those operational safeguards have been performed.
 
-**Phase 1 operations:** The detailed recovery procedure is in [draft PR #158](https://github.com/matze298/intelliwatts/pull/158). Do not interpret documented commands as verified recovery.
+**Phase 1 operations:** Follow the [private operator runbook](hybrid-athlete-step-1-operator-runbook.md) for Neon backup/restore and migration checks. Documented commands are procedures, not evidence that recovery has been tested.
 
 ## 4. Deferred and optional features
 
