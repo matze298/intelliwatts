@@ -68,3 +68,25 @@ def test_empty_context_does_not_claim_rest_or_zero_intensity() -> None:
     assert "7d: 0 rides" in result
     assert "power zones 0/0 rides: unavailable" in result
     assert "absent rides/recordings are unknown" in result
+
+
+def test_invalid_observation_values_are_not_counted_as_recordings() -> None:
+    """Malformed dates and invalid zone values do not become intensity evidence."""
+    records = [
+        {"date": None, "types": ["Ride"], "activity_durations": [1]},
+        {"date": "not-a-date", "types": ["Ride"], "activity_durations": [1]},
+        {"date": "2026-11-23", "types": ["Ride"], "activity_durations": [True]},
+        {
+            "date": "2026-11-23",
+            "types": ["Ride"],
+            "activity_durations": [1],
+            "power_zone_times": [[{"secs": -1}]],
+            "hr_zone_times": [[True]],
+        },
+    ]
+
+    result = cycling_intensity_evidence(records, as_of=date(2026, 11, 23))
+
+    assert "7d: 1 rides" in result
+    assert "power zones 0/1 rides: unavailable" in result
+    assert "HR zones 0/1 rides: unavailable" in result
