@@ -277,7 +277,6 @@ async def generate_weekly_plan(  # ruff: ignore[too-many-arguments]
             week_start=week_start,
         )
         specialist_text = await registry.get_specialist_context(analysis.provider_results)
-        intensity_text = cycling_intensity_evidence(analysis.daily_records, as_of=datetime.now(UTC).date())
         full_summary = build_prompt_summary(
             PromptSummaryContext(
                 user=user,
@@ -296,7 +295,10 @@ async def generate_weekly_plan(  # ruff: ignore[too-many-arguments]
                         ),
                     )
                 ),
-                specialist_text=f"{specialist_text}\n\n{intensity_text}",
+                specialist_text=(
+                    f"{specialist_text}\n\n"
+                    f"{cycling_intensity_evidence(analysis.daily_records, as_of=datetime.now(UTC).date())}"
+                ),
                 task_prompt=settings.USER_PROMPT,
             )
         )

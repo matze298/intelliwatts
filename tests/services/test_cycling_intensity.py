@@ -6,6 +6,7 @@ from app.services.cycling_intensity import cycling_intensity_evidence
 
 
 def test_cycling_zones_are_cycling_only_and_report_recording_coverage() -> None:
+    """Only cycling activities contribute to zone distributions and coverage."""
     records = [
         {
             "date": "2026-11-20",
@@ -32,6 +33,7 @@ def test_cycling_zones_are_cycling_only_and_report_recording_coverage() -> None:
 
 
 def test_missing_misaligned_and_future_data_are_not_inferred() -> None:
+    """Misaligned, missing, and future observations are excluded."""
     records = [
         {
             "date": "2026-11-22",
@@ -61,6 +63,7 @@ def test_missing_misaligned_and_future_data_are_not_inferred() -> None:
 
 
 def test_empty_context_does_not_claim_rest_or_zero_intensity() -> None:
+    """An empty window reports missing evidence rather than a rest day."""
     result = cycling_intensity_evidence([], as_of=date(2026, 11, 23))
     assert "7d: 0 rides" in result
     assert "power zones 0/0 rides: unavailable" in result

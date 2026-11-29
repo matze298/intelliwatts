@@ -4,11 +4,19 @@ Zone indices are source-defined; no physiological boundaries or hard-session
 classification is inferred without the athlete's zone definitions.
 """
 
-from collections.abc import Mapping, Sequence
+from __future__ import annotations
+
 from datetime import date
 from math import isfinite
+from typing import TYPE_CHECKING
 
 from app.intervals.models import CYCLING_TYPES
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+SHORT_WINDOW_DAYS = 7
+LONG_WINDOW_DAYS = 28
 
 
 def _number(value: object) -> float | None:
@@ -41,55 +49,73 @@ def _distribution(samples: list[list[float]]) -> str:
     return ", ".join(f"Z{index + 1} {100 * seconds / total:.0f}%" for index, seconds in enumerate(totals))
 
 
-def cycling_intensity_evidence(
-    daily_records: Sequence[Mapping[str, object]], *, as_of: date
-) -> str:
-    """Summarize recorded 7/28-day cycling zones with explicit recording coverage.
+def _observation_age(record: Mapping[str, object], *, as_of: date) -> int | None:
+    raw_date = record.get("date")
+    if not isinstance(raw_date, str):
+        return None
+    try:
+        observed = date.fromisoformat(raw_date)
+    except ValueError:
+        return None
+    age = (as_of - observed).days
+    return age if 0 <= age < LONG_WINDOW_DAYS else None
+
+
+def _activity_observations(
+    record: Mapping[str, object],
+) -> list[tuple[float, list[float] | None, list[float] | None]]:
+    types = record.get("types")
+    durations = record.get("activity_durations")
+    power_zones = record.get("power_zone_times")
+    hr_zones = record.get("hr_zone_times")
+    if not isinstance(types, list) or not isinstance(durations, list) or len(types) != len(durations):
+        return []
+
+    observations = []
+    for index, kind in enumerate(types):
+        if not isinstance(kind, str) or kind.casefold() not in CYCLING_TYPES:
+            continue
+        duration = _number(durations[index])
+        if duration is None:
+            continue
+        power = (
+            _zone_seconds(power_zones[index], power=True)
+            if isinstance(power_zones, list) and len(power_zones) == len(types)
+            else None
+        )
+        hr = (
+            _zone_seconds(hr_zones[index], power=False)
+            if isinstance(hr_zones, list) and len(hr_zones) == len(types)
+            else None
+        )
+        observations.append((duration, power, hr))
+    return observations
+
+
+def cycling_intensity_evidence(daily_records: Sequence[Mapping[str, object]], *, as_of: date) -> str:
+    """Summarize cycling zone distributions and recording coverage.
 
     Activity-level lists must be index-aligned with `types`. Unaligned or
     malformed observations are excluded rather than attributed to another sport.
+
+    Returns:
+        A concise text summary for the coaching prompt.
     """
-    windows: dict[int, list[tuple[float, list[float] | None, list[float] | None]]] = {7: [], 28: []}
+    windows: dict[int, list[tuple[float, list[float] | None, list[float] | None]]] = {
+        SHORT_WINDOW_DAYS: [],
+        LONG_WINDOW_DAYS: [],
+    }
     for record in daily_records:
-        raw_date = record.get("date")
-        if not isinstance(raw_date, str):
+        age = _observation_age(record, as_of=as_of)
+        if age is None:
             continue
-        try:
-            observed = date.fromisoformat(raw_date)
-        except ValueError:
-            continue
-        age = (as_of - observed).days
-        if not 0 <= age < 28:
-            continue
-        types = record.get("types")
-        durations = record.get("activity_durations")
-        power_zones = record.get("power_zone_times")
-        hr_zones = record.get("hr_zone_times")
-        if not isinstance(types, list) or not isinstance(durations, list) or len(types) != len(durations):
-            continue
-        for index, kind in enumerate(types):
-            if not isinstance(kind, str) or kind.casefold() not in CYCLING_TYPES:
-                continue
-            duration = _number(durations[index])
-            if duration is None:
-                continue
-            power = (
-                _zone_seconds(power_zones[index], power=True)
-                if isinstance(power_zones, list) and len(power_zones) == len(types)
-                else None
-            )
-            hr = (
-                _zone_seconds(hr_zones[index], power=False)
-                if isinstance(hr_zones, list) and len(hr_zones) == len(types)
-                else None
-            )
-            sample = (duration, power, hr)
-            windows[28].append(sample)
-            if age < 7:
-                windows[7].append(sample)
+        observations = _activity_observations(record)
+        windows[LONG_WINDOW_DAYS].extend(observations)
+        if age < SHORT_WINDOW_DAYS:
+            windows[SHORT_WINDOW_DAYS].extend(observations)
 
     lines = ["Cycling intensity evidence (recorded sessions only; source zone indices, boundaries unverified):"]
-    for days in (7, 28):
+    for days in (SHORT_WINDOW_DAYS, LONG_WINDOW_DAYS):
         samples = windows[days]
         power_samples = [zones for _, zones, _ in samples if zones is not None]
         hr_samples = [zones for _, _, zones in samples if zones is not None]
