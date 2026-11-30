@@ -139,7 +139,9 @@ These are refinements of the phases above, not separate projects. Cycling improv
 
 **Hard gates:** Verified private DB restore and production-like migration before deploying schema changes; source-specific recoverable archives before respective imports; one-writer reconciliation before strength cutover; authenticated access and adequate backup hygiene before exposing additional health records. Security sophistication remains proportional to a single-owner deployment.
 
-**Operational references:** [Source and authority inventory](hybrid-athlete-step-0-inventory.md) and [private backup/restore checklist](hybrid-athlete-step-0-recovery.md) describe source evidence and recovery procedures. The more detailed Phase 1 operator runbook is in [draft PR #158](https://github.com/matze298/intelliwatts/pull/158). Do not interpret inventory or documented commands as verified recovery.
+**Step 0 complete:** The structural source inventory and authority map are complete. Private source exports, production database restoration, and provider coverage checks remain gates for the migrations or retirements they affect. Completion of the inventory does not imply that those operational safeguards have been performed.
+
+**Phase 1 operations:** The detailed recovery procedure is in [draft PR #158](https://github.com/matze298/intelliwatts/pull/158). Do not interpret documented commands as verified recovery.
 
 ## 4. Deferred and optional features
 
