@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from app.config import LanguageModel, Settings, get_settings
 from app.db import engine
 from app.intervals.client import IntervalsClient
+from app.intervals.models import AnalysisResult
 from app.models.plan import TrainingPlan
 from app.planning.llm import LLMRole, generate_plan
 from app.planning.providers.registry import registry
@@ -48,11 +49,35 @@ if TYPE_CHECKING:
 _get_analysis = get_analysis
 
 ProgressCallback = Callable[[str], None]
+MAX_PRIOR_REVISION_MESSAGES = 8
 
 
 def _report(progress: ProgressCallback | None, message: str) -> None:
     if progress is not None:
         progress(message)
+
+
+def _bounded_revision_history(prompt_history: list[dict[str, str]]) -> list[dict[str, str]]:
+    """Keep the original system instruction and a bounded recent exchange.
+
+    Returns:
+        The system instruction and at most the eight most recent conversation messages.
+    """
+    system_message = next((message for message in prompt_history if message.get("role") == LLMRole.SYSTEM), None)
+    conversation = [message for message in prompt_history if message.get("role") != LLMRole.SYSTEM]
+    bounded = conversation[-MAX_PRIOR_REVISION_MESSAGES:]
+    return ([system_message] if system_message is not None else []) + bounded
+
+
+def _source_coverage_context(analysis: object) -> str:
+    """Render verified fetch coverage only for complete analysis results.
+
+    Returns:
+        The formatted coverage section, or an empty string for incomplete test doubles.
+    """
+    if not isinstance(analysis, AnalysisResult):
+        return ""
+    return analysis.source_coverage_context()
 
 
 def _make_intervals_client(settings: Settings) -> IntervalsClient:
@@ -95,7 +120,21 @@ async def _fresh_revision_context(
     )
     calendar = await run_in_threadpool(load_week_commitments, client, week_start=week_start, today=today)
     intensity = cycling_intensity_evidence(analysis.daily_records, as_of=today)
-    return f"{coach.brief_context}\n{intensity}\nLast recorded 7 days:\n{rows or '- No completed activity records.'}\n{calendar}"
+    provider_results = getattr(analysis, "provider_results", None)
+    specialist = await registry.get_specialist_context(provider_results) if isinstance(provider_results, dict) else ""
+    return "\n\n".join(
+        filter(
+            None,
+            (
+                coach.brief_context,
+                _source_coverage_context(analysis),
+                specialist,
+                intensity,
+                f"Last recorded 7 days:\n{rows or '- No completed activity records.'}",
+                calendar,
+            ),
+        )
+    )
 
 
 async def update_training_plan(  # ruff: ignore[too-many-arguments]
@@ -146,7 +185,7 @@ async def update_training_plan(  # ruff: ignore[too-many-arguments]
             return await generate_weekly_plan(user, settings, week_start=monday)
 
         history = [
-            *plan.prompt_history,
+            *_bounded_revision_history(plan.prompt_history),
             {
                 "role": LLMRole.ASSISTANT,
                 "content": json.dumps(
@@ -273,7 +312,7 @@ async def generate_weekly_plan(  # ruff: ignore[too-many-arguments]
         weekly_brief = derive_weekly_brief(
             phase=phase,
             artifact=artifact,
-            analysis_context=coach_context.brief_context,
+            analysis_context="",
             week_start=week_start,
         )
         specialist_text = await registry.get_specialist_context(analysis.provider_results)
@@ -296,8 +335,16 @@ async def generate_weekly_plan(  # ruff: ignore[too-many-arguments]
                     )
                 ),
                 specialist_text=(
-                    f"{specialist_text}\n\n"
-                    f"{cycling_intensity_evidence(analysis.daily_records, as_of=datetime.now(UTC).date())}"
+                    "\n\n".join(
+                        filter(
+                            None,
+                            (
+                                specialist_text,
+                                _source_coverage_context(analysis),
+                                cycling_intensity_evidence(analysis.daily_records, as_of=datetime.now(UTC).date()),
+                            ),
+                        )
+                    )
                 ),
                 task_prompt=settings.USER_PROMPT,
             )

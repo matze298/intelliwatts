@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
+from app.intervals.models import AnalysisFetchWindow
 from app.services.planner.analysis import get_analysis
 
 
@@ -32,14 +33,20 @@ def test_get_analysis_calls_interval_parsers(
 
     # THEN: The wrapper should enforce the minimum lookback and delegate parsing.
     assert result is analysis_result
-    client.activities.assert_called_once_with(days=42)
-    client.wellness.assert_called_once_with(days=42)
+    window = mock_compute_analysis.call_args.kwargs["fetch_window"]
+    assert isinstance(window, AnalysisFetchWindow)
+    assert (window.requested_through - window.requested_from).days == 42
+    assert window.activities_returned == 1
+    assert window.wellness_returned == 1
+    client.activities.assert_called_once_with(days=42, as_of=window.requested_through)
+    client.wellness.assert_called_once_with(days=42, as_of=window.requested_through)
     mock_parse_activities.assert_called_once_with(raw_activities)
     mock_parse_wellness_list.assert_called_once_with(raw_wellness)
     mock_compute_analysis.assert_called_once_with(
         parsed_activities,
         wellness_data=parsed_wellness,
         client=client,
+        fetch_window=window,
     )
 
 
@@ -68,5 +75,7 @@ def test_get_analysis_honors_custom_minimum_lookback(
 
     # THEN: The custom lookback should be used for both interval fetches.
     assert result is analysis_result
-    client.activities.assert_called_once_with(days=60)
-    client.wellness.assert_called_once_with(days=60)
+    window = mock_compute_analysis.call_args.kwargs["fetch_window"]
+    assert (window.requested_through - window.requested_from).days == 60
+    client.activities.assert_called_once_with(days=60, as_of=window.requested_through)
+    client.wellness.assert_called_once_with(days=60, as_of=window.requested_through)
