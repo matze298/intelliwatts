@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 _LOGGER = logging.getLogger(__name__)
-MIN_CONFIGURED_POWER_ZONES = 4
+MIN_POWER_ZONE_BOUNDARIES_FOR_ZONE_4 = 3
 
 
 @dataclass
@@ -138,7 +138,7 @@ def _valid_power_zone_times(value: object) -> bool:
 
 
 def _valid_power_zones(value: object) -> bool:
-    if not isinstance(value, list) or len(value) < MIN_CONFIGURED_POWER_ZONES:
+    if not isinstance(value, list) or len(value) < MIN_POWER_ZONE_BOUNDARIES_FOR_ZONE_4:
         return False
     previous: float | None = None
     for item in value:

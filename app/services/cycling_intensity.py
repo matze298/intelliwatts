@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 SHORT_WINDOW_DAYS = 7
 LONG_WINDOW_DAYS = 28
 HARD_RIDE_ZONE_4_SECONDS = 10 * 60
-MIN_CONFIGURED_POWER_ZONES = 4
+MIN_POWER_ZONE_BOUNDARIES_FOR_ZONE_4 = 3
 FIRST_ZONE_4_INDEX = 3
 
 
@@ -42,7 +42,7 @@ def _zone_seconds(value: object, *, power: bool) -> list[float] | None:
 
 
 def _configured_power_zones(value: object) -> bool:
-    if not isinstance(value, list) or len(value) < MIN_CONFIGURED_POWER_ZONES:
+    if not isinstance(value, list) or len(value) < MIN_POWER_ZONE_BOUNDARIES_FOR_ZONE_4:
         return False
     previous: float | None = None
     for item in value:
