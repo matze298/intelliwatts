@@ -17,6 +17,9 @@ if TYPE_CHECKING:
 
 SHORT_WINDOW_DAYS = 7
 LONG_WINDOW_DAYS = 28
+HARD_RIDE_ZONE_4_SECONDS = 10 * 60
+MIN_CONFIGURED_POWER_ZONES = 4
+FIRST_ZONE_4_INDEX = 3
 
 
 def _number(value: object) -> float | None:
@@ -36,6 +39,18 @@ def _zone_seconds(value: object, *, power: bool) -> list[float] | None:
             return None
         seconds.append(number)
     return seconds if sum(seconds) > 0 else None
+
+
+def _configured_power_zones(value: object) -> bool:
+    if not isinstance(value, list) or len(value) < MIN_CONFIGURED_POWER_ZONES:
+        return False
+    previous: float | None = None
+    for item in value:
+        boundary = _number(item)
+        if boundary is None or boundary <= 0 or (previous is not None and boundary <= previous):
+            return False
+        previous = boundary
+    return True
 
 
 def _distribution(samples: list[list[float]]) -> str:
@@ -63,11 +78,14 @@ def _observation_age(record: Mapping[str, object], *, as_of: date) -> int | None
 
 def _activity_observations(
     record: Mapping[str, object],
-) -> list[tuple[float, list[float] | None, list[float] | None]]:
+) -> list[tuple[float, list[float] | None, list[float] | None, bool]]:
     types = record.get("types")
     durations = record.get("activity_durations")
     power_zones = record.get("power_zone_times")
     hr_zones = record.get("hr_zone_times")
+    configured_zones = record.get("activity_power_zones")
+    if configured_zones is None:
+        configured_zones = record.get("power_zones")
     if not isinstance(types, list) or not isinstance(durations, list) or len(types) != len(durations):
         return []
 
@@ -88,7 +106,12 @@ def _activity_observations(
             if isinstance(hr_zones, list) and len(hr_zones) == len(types)
             else None
         )
-        observations.append((duration, power, hr))
+        has_zone_definition = (
+            isinstance(configured_zones, list)
+            and len(configured_zones) == len(types)
+            and _configured_power_zones(configured_zones[index])
+        )
+        observations.append((duration, power, hr, has_zone_definition))
     return observations
 
 
@@ -101,7 +124,7 @@ def cycling_intensity_evidence(daily_records: Sequence[Mapping[str, object]], *,
     Returns:
         A concise text summary for the coaching prompt.
     """
-    windows: dict[int, list[tuple[float, list[float] | None, list[float] | None]]] = {
+    windows: dict[int, list[tuple[float, list[float] | None, list[float] | None, bool]]] = {
         SHORT_WINDOW_DAYS: [],
         LONG_WINDOW_DAYS: [],
     }
@@ -114,20 +137,37 @@ def cycling_intensity_evidence(daily_records: Sequence[Mapping[str, object]], *,
         if age < SHORT_WINDOW_DAYS:
             windows[SHORT_WINDOW_DAYS].extend(observations)
 
-    lines = ["Cycling intensity evidence (recorded sessions only; source zone indices, boundaries unverified):"]
+    lines = [
+        (
+            "Cycling intensity evidence (recorded sessions only; source zone indices, boundaries unverified against "
+            "the athlete profile; per-activity power zone config is source-reported):"
+        )
+    ]
     for days in (SHORT_WINDOW_DAYS, LONG_WINDOW_DAYS):
         samples = windows[days]
-        power_samples = [zones for _, zones, _ in samples if zones is not None]
-        hr_samples = [zones for _, _, zones in samples if zones is not None]
-        longest = max((duration for duration, _, _ in samples), default=0.0)
+        power_samples = [zones for _, zones, _, _ in samples if zones is not None]
+        hr_samples = [zones for _, _, zones, _ in samples if zones is not None]
+        longest = max((duration for duration, _, _, _ in samples), default=0.0)
+        definition_count = sum(has_definition for _, _, _, has_definition in samples)
+        hard_eligible = [
+            zones
+            for _, zones, _, has_definition in samples
+            if has_definition and zones is not None and len(zones) > FIRST_ZONE_4_INDEX
+        ]
+        hard_rides = sum(sum(zones[FIRST_ZONE_4_INDEX:]) >= HARD_RIDE_ZONE_4_SECONDS for zones in hard_eligible)
         lines.append(
             f"- {days}d: {len(samples)} rides; longest recorded ride {longest:.1f}h; "
             f"power zones {len(power_samples)}/{len(samples)} rides: {_distribution(power_samples)}; "
-            f"HR zones {len(hr_samples)}/{len(samples)} rides: {_distribution(hr_samples)}."
+            f"HR zones {len(hr_samples)}/{len(samples)} rides: {_distribution(hr_samples)}; "
+            f"configured power zones {definition_count}/{len(samples)} rides; "
+            f"hard rides {hard_rides}/{len(hard_eligible)} eligible rides "
+            f"(at least 10 min in configured Z4+)."
         )
     lines.append(
         "Zone percentages describe only rides with zone recordings, not all cycling time. "
-        "Do not infer hard-session frequency, physiological thresholds or maximal power-duration performance "
-        "without zone definitions and validated effort data; absent rides/recordings are unknown."
+        "Hard-ride counts use only rides with configured power zones and aligned power-zone recordings; "
+        "rides without them are unclassified, so do not infer hard-session frequency for those rides. "
+        "These counts are not physiological thresholds or validated "
+        "maximal-effort claims; absent rides/recordings are unknown."
     )
     return "\n".join(lines)

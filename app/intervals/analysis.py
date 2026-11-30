@@ -134,6 +134,7 @@ def _init_activities_df(activities: list[ParsedActivity]) -> tuple[pl.DataFrame,
             "max_hr": a.max_hr,
             "elevation_gain": a.elevation_gain,
             "ftp": a.ftp,
+            "power_zones": a.power_zones,
             "hr_zone_times": a.hr_zone_times,
             "type": a.type,
         }
@@ -154,6 +155,7 @@ def _init_activities_df(activities: list[ParsedActivity]) -> tuple[pl.DataFrame,
         "max_hr": pl.Float64,
         "elevation_gain": pl.Float64,
         "ftp": pl.Float64,
+        "power_zones": pl.List(pl.Float64),
         "hr_zone_times": pl.List(pl.Float64),
         "type": pl.String,
         "power_zone_times": pl.List(pl.Float64),
@@ -178,6 +180,7 @@ def _init_activities_df(activities: list[ParsedActivity]) -> tuple[pl.DataFrame,
         pl.col("max_hr").alias("activity_max_hr"),
         pl.col("elevation_gain").alias("activity_elevation_gain"),
         pl.col("ftp").alias("activity_ftp"),
+        pl.col("power_zones").alias("activity_power_zones"),
     ])
     return df, daily
 
