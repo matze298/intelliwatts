@@ -95,3 +95,22 @@ def test_parse_activities_preserves_identity_and_unknown_load() -> None:
     assert [item.activity_id for item in parsed] == [f"activity-{index}" for index in range(7)]
     assert [item.training_stress for item in parsed] == [None, None, None, None, None, 0, 25]
     assert all(item.duration_h == 0.5 for item in parsed)
+
+
+def test_parse_activity_preserves_source_power_zone_boundaries() -> None:
+    """Keep per-activity zone settings for source-defined intensity analysis."""
+    # GIVEN a ride with provider-supplied power zone boundaries
+    records = [
+        {
+            "start_date_local": "2026-04-20T08:00:00",
+            "moving_time": 3600,
+            "type": "Ride",
+            "icu_power_zones": [55, 75, 90, 105, 120, 150],
+        }
+    ]
+
+    # WHEN parsing the activity
+    parsed = parse_activities(records)
+
+    # THEN its configured boundaries remain available to aligned analysis
+    assert parsed[0].power_zones == [55, 75, 90, 105, 120, 150]

@@ -112,7 +112,8 @@ class PowerCurveProvider(MetricProvider[PowerCurveResult | None]):
             f"- 1m: {result.peak_1m or '-'}W\n"
             f"- 5m: {result.peak_5m or '-'}W\n"
             f"- 20m: {result.peak_20m or '-'}W\n"
-            f"- 60m: {result.peak_60m or '-'}W"
+            f"- 60m: {result.peak_60m or '-'}W\n"
+            f"{_performance_comparison_context(result)}"
         )
 
     async def provide_coach_context(self, result: PowerCurveResult | None) -> str:
@@ -150,3 +151,53 @@ class PowerCurveProvider(MetricProvider[PowerCurveResult | None]):
                 "peak_20m": result.peak_20m,
             },
         )
+
+
+def _curve_watts(points: list[dict[str, int]] | None, duration_seconds: int) -> int | None:
+    """Interpolate observed watts at a goal-relevant duration.
+
+    Returns:
+        The interpolated power, or None when the curve does not cover the duration.
+    """
+    if not points:
+        return None
+    valid_points: list[tuple[int, int]] = []
+    for point in points:
+        seconds = point.get("secs")
+        watts = point.get("watts")
+        if (
+            isinstance(seconds, int)
+            and not isinstance(seconds, bool)
+            and isinstance(watts, int)
+            and not isinstance(watts, bool)
+        ):
+            valid_points.append((seconds, watts))
+    valid_points.sort()
+    previous: tuple[int, int] | None = None
+    for seconds, watts in valid_points:
+        if seconds == duration_seconds:
+            return watts
+        if seconds > duration_seconds:
+            if previous is None:
+                return None
+            old_seconds, old_watts = previous
+            return round(old_watts + (duration_seconds - old_seconds) * (watts - old_watts) / (seconds - old_seconds))
+        previous = (seconds, watts)
+    return None
+
+
+def _performance_comparison_context(result: PowerCurveResult) -> str:
+    """Compare 90-day observed bests with season and all-time curve data.
+
+    Returns:
+        Prompt context for available curve comparisons.
+    """
+    lines = ["Goal-relevant observed power-duration comparisons (90d / season / all-time):"]
+    for label, seconds in (("5m", 300), ("20m", 1200), ("60m", 3600)):
+        values = [_curve_watts(curve, seconds) for curve in (result.recent_90d, result.season, result.all_time)]
+        if any(value is not None for value in values):
+            rendered = " / ".join(f"{value}W" if value is not None else "unavailable" for value in values)
+            lines.append(f"- {label}: {rendered}")
+    if len(lines) == 1:
+        return "No comparable season/all-time power-duration data available."
+    return "\n".join(lines)

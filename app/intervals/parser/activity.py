@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 _LOGGER = logging.getLogger(__name__)
+MIN_POWER_ZONE_BOUNDARIES_FOR_ZONE_4 = 3
 
 
 @dataclass
@@ -32,6 +33,7 @@ class ParsedActivity:
     power_zone_times: list[dict[str, int]] | None
     ftp: float | None = None
     activity_id: str | None = None
+    power_zones: list[float] | None = None
 
 
 def parse_activity(a: dict[str, Any]) -> ParsedActivity | None:
@@ -63,6 +65,9 @@ def parse_activity(a: dict[str, Any]) -> ParsedActivity | None:
     power_zone_times = a.get("icu_zone_times")
     if not _valid_power_zone_times(power_zone_times):
         power_zone_times = None
+    power_zones = a.get("icu_power_zones")
+    if not _valid_power_zones(power_zones):
+        power_zones = None
 
     return ParsedActivity(
         date=date_value[:10],
@@ -79,6 +84,7 @@ def parse_activity(a: dict[str, Any]) -> ParsedActivity | None:
         power_zone_times=cast("list[dict[str, int]] | None", power_zone_times),
         ftp=_number(a.get("icu_ftp")),
         activity_id=_activity_id(a.get("id")),
+        power_zones=cast("list[float] | None", power_zones),
     )
 
 
@@ -129,3 +135,15 @@ def _valid_power_zone_times(value: object) -> bool:
     return isinstance(value, list) and all(
         isinstance(item, dict) and (secs := _number(item.get("secs"))) is not None and secs >= 0 for item in value
     )
+
+
+def _valid_power_zones(value: object) -> bool:
+    if not isinstance(value, list) or len(value) < MIN_POWER_ZONE_BOUNDARIES_FOR_ZONE_4:
+        return False
+    previous: float | None = None
+    for item in value:
+        zone = _number(item)
+        if zone is None or zone <= 0 or (previous is not None and zone <= previous):
+            return False
+        previous = zone
+    return True

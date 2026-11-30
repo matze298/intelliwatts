@@ -147,7 +147,22 @@ async def test_generate_weekly_plan(  # ruff: ignore[too-many-arguments, too-man
         constraints="- Max Cycling Hours: 10.0\n- Max Cycling Sessions: 5\n- Non-cycling sports do not consume this cycling budget; use them only for recovery and scheduling.\n- Available cycling days: Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday (only schedule NEW workouts on these days).\n- Primary Goal: Peak for hill climb",
         weekly_brief="Weekly Brief:\n- Goal: Peak for hill climb\n- Current Block: Build",
         coach_context="Coach Context:\n- 42-day weekly summaries",
-        specialist_context="FTP Trajectory:\n- Starting FTP: 250.0W",
+        specialist_context=(
+            "FTP Trajectory:\n- Starting FTP: 250.0W\n\n"
+            "Cycling intensity evidence (recorded sessions only; source zone indices, boundaries unverified against "
+            "the athlete profile; per-activity power zone config is source-reported):\n"
+            "- 7d: 0 rides; longest recorded ride 0.0h; power zones 0/0 rides: unavailable; "
+            "HR zones 0/0 rides: unavailable; configured power zones 0/0 rides; hard rides 0/0 eligible rides "
+            "(at least 10 min in configured Z4+).\n"
+            "- 28d: 0 rides; longest recorded ride 0.0h; power zones 0/0 rides: unavailable; "
+            "HR zones 0/0 rides: unavailable; configured power zones 0/0 rides; hard rides 0/0 eligible rides "
+            "(at least 10 min in configured Z4+).\n"
+            "Zone percentages describe only rides with zone recordings, not all cycling time. "
+            "Hard-ride counts use only rides with configured power zones and aligned power-zone recordings; "
+            "rides without them are unclassified. Do not infer hard-session frequency for unclassified rides. "
+            "Counts are not physiological thresholds or validated maximal-effort claims; "
+            "absent rides/recordings are unknown."
+        ),
         task_prompt="custom user prompt",
     )
     messages = mock_generate_plan.call_args.kwargs["messages"]
