@@ -166,8 +166,8 @@ def cycling_intensity_evidence(daily_records: Sequence[Mapping[str, object]], *,
     lines.append(
         "Zone percentages describe only rides with zone recordings, not all cycling time. "
         "Hard-ride counts use only rides with configured power zones and aligned power-zone recordings; "
-        "rides without them are unclassified, so do not infer hard-session frequency for those rides. "
-        "These counts are not physiological thresholds or validated "
+        "rides without them are unclassified. Do not infer hard-session frequency for unclassified rides. "
+        "Counts are not physiological thresholds or validated "
         "maximal-effort claims; absent rides/recordings are unknown."
     )
     return "\n".join(lines)

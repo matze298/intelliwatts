@@ -149,14 +149,19 @@ async def test_generate_weekly_plan(  # ruff: ignore[too-many-arguments, too-man
         coach_context="Coach Context:\n- 42-day weekly summaries",
         specialist_context=(
             "FTP Trajectory:\n- Starting FTP: 250.0W\n\n"
-            "Cycling intensity evidence (recorded sessions only; source zone indices, boundaries unverified):\n"
+            "Cycling intensity evidence (recorded sessions only; source zone indices, boundaries unverified against "
+            "the athlete profile; per-activity power zone config is source-reported):\n"
             "- 7d: 0 rides; longest recorded ride 0.0h; power zones 0/0 rides: unavailable; "
-            "HR zones 0/0 rides: unavailable.\n"
+            "HR zones 0/0 rides: unavailable; configured power zones 0/0 rides; hard rides 0/0 eligible rides "
+            "(at least 10 min in configured Z4+).\n"
             "- 28d: 0 rides; longest recorded ride 0.0h; power zones 0/0 rides: unavailable; "
-            "HR zones 0/0 rides: unavailable.\n"
+            "HR zones 0/0 rides: unavailable; configured power zones 0/0 rides; hard rides 0/0 eligible rides "
+            "(at least 10 min in configured Z4+).\n"
             "Zone percentages describe only rides with zone recordings, not all cycling time. "
-            "Do not infer hard-session frequency, physiological thresholds or maximal power-duration performance "
-            "without zone definitions and validated effort data; absent rides/recordings are unknown."
+            "Hard-ride counts use only rides with configured power zones and aligned power-zone recordings; "
+            "rides without them are unclassified. Do not infer hard-session frequency for unclassified rides. "
+            "Counts are not physiological thresholds or validated maximal-effort claims; "
+            "absent rides/recordings are unknown."
         ),
         task_prompt="custom user prompt",
     )
