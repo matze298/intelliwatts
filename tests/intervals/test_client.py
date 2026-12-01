@@ -21,12 +21,16 @@ def test_intervals_client_caching(requests_mock: Mocker) -> None:
     session = CachedSession(backend="memory", expire_after=3600)
     client = IntervalsClient(api_key="test_key", athlete_id="test_id", session=session)
     # AND a mocked API endpoint
-    params = {"oldest": (datetime.now(tz=UTC).date() - timedelta(days=7)).isoformat()}
+    as_of = datetime.now(tz=UTC).date()
+    params = {
+        "oldest": (as_of - timedelta(days=7)).isoformat(),
+        "newest": as_of.isoformat(),
+    }
     matcher = requests_mock.get(f"{BASE_URL}/athlete/test_id/wellness", json=[{"id": "2026-04-20", "hrv": 70}])
 
     # WHEN fetching wellness data twice
-    response1 = client.wellness(days=7)
-    response2 = client.wellness(days=7)
+    response1 = client.wellness(days=7, as_of=as_of)
+    response2 = client.wellness(days=7, as_of=as_of)
 
     # THEN the API was only called once
     assert matcher.call_count == 1

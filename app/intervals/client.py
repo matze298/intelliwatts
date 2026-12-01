@@ -57,13 +57,21 @@ class IntervalsClient:
             raise IntervalsResponseError(msg)
         return payload
 
-    def activities(self, days: int = 120) -> list[object]:
+    def activities(self, days: int = 120, *, as_of: date | None = None) -> list[object]:
         """Get the activities for the last days.
+
+        Args:
+            days: Number of days to look back from the inclusive end date.
+            as_of: Inclusive newest date; defaults to the current UTC date.
 
         Returns:
             The activities.
         """
-        params = {"oldest": (datetime.now(tz=UTC).date() - timedelta(days=days)).isoformat()}
+        through = as_of or datetime.now(tz=UTC).date()
+        params = {
+            "oldest": (through - timedelta(days=days)).isoformat(),
+            "newest": through.isoformat(),
+        }
         r = self.session.get(
             f"{BASE_URL}/athlete/{self.athlete_id}/activities",
             auth=("API_KEY", self.api_key),
@@ -73,13 +81,21 @@ class IntervalsClient:
         r.raise_for_status()
         return self._json_list(r, endpoint="activities")
 
-    def wellness(self, days: int = 120) -> list[object]:
+    def wellness(self, days: int = 120, *, as_of: date | None = None) -> list[object]:
         """Get the wellness data for the last days.
+
+        Args:
+            days: Number of days to look back from the inclusive end date.
+            as_of: Inclusive newest date; defaults to the current UTC date.
 
         Returns:
             The wellness data.
         """
-        params = {"oldest": (datetime.now(tz=UTC).date() - timedelta(days=days)).isoformat()}
+        through = as_of or datetime.now(tz=UTC).date()
+        params = {
+            "oldest": (through - timedelta(days=days)).isoformat(),
+            "newest": through.isoformat(),
+        }
         r = self.session.get(
             f"{BASE_URL}/athlete/{self.athlete_id}/wellness",
             auth=("API_KEY", self.api_key),

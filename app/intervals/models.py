@@ -1,10 +1,14 @@
 """Models for intervals analysis."""
 
+from __future__ import annotations
+
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
 
 if TYPE_CHECKING:
+    from datetime import date
+
     import polars as pl
 
     from app.planning.providers.interfaces import DashboardWidget
@@ -72,12 +76,62 @@ class DailyRecordField(StrEnum):
 
 
 @dataclass(frozen=True)
+class AnalysisFetchWindow:
+    """Verified request window and provider response sizes for activity analysis."""
+
+    requested_from: date
+    requested_through: date
+    activities_returned: int
+    wellness_returned: int
+
+
+@dataclass(frozen=True)
+class SourceCoverage:
+    """Requested, returned and retained records for one source."""
+
+    source: str
+    requested_from: str
+    requested_through: str
+    returned_count: int
+    retained_count: int
+    rejected_count: int
+    observed_from: str | None
+    observed_through: str | None
+
+    def render(self) -> str:
+        """Render concise source coverage for coaching context.
+
+        Returns:
+            One line with the requested interval, row counts and retained date range.
+        """
+        observed = (
+            f"{self.observed_from} through {self.observed_through}"
+            if self.observed_from is not None and self.observed_through is not None
+            else "none"
+        )
+        return (
+            f"- {self.source}: requested {self.requested_from} through {self.requested_through}; "
+            f"{self.returned_count} returned, {self.retained_count} retained, {self.rejected_count} rejected; "
+            f"retained records span {observed}."
+        )
+
+
+@dataclass(frozen=True)
 class AnalysisResult:
     """Result of the sports science analysis."""
 
     provider_results: dict[str, Any] = field(default_factory=dict)
     widgets: list[DashboardWidget] = field(default_factory=list)
     daily_records: list[dict[str, Any]] = field(default_factory=list)
+    source_coverage: list[SourceCoverage] = field(default_factory=list)
+
+    def source_coverage_context(self) -> str:
+        """Return source fetch-window and rejection counts for prompts."""
+        if not self.source_coverage:
+            return ""
+        return "Fetched source coverage (UTC request windows; retained date span is observed data):\n" + "\n".join(
+            coverage.render() for coverage in self.source_coverage
+        )
 
     def to_dict(self) -> dict[str, Any]:
         """Convert the analysis result to a dictionary.

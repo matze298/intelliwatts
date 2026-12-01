@@ -7,7 +7,14 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from app.intervals.models import AnalysisResult, DailyRecordField, PMCResult, TrainingLoad
+from app.intervals.models import (
+    AnalysisFetchWindow,
+    AnalysisResult,
+    DailyRecordField,
+    PMCResult,
+    SourceCoverage,
+    TrainingLoad,
+)
 from app.intervals.validation import (
     is_iso_date,
     is_number_list,
@@ -31,6 +38,7 @@ def compute_analysis(
     display_days: int | None = None,
     wellness_data: list[ParsedWellness] | None = None,
     client: IntervalsClient | None = None,
+    fetch_window: AnalysisFetchWindow | None = None,
 ) -> AnalysisResult:
     """Compute a complete sports science analysis using registered providers.
 
@@ -39,15 +47,18 @@ def compute_analysis(
         display_days: The number of days to include in the dashboard widgets.
         wellness_data: Optional wellness data to analyze trends.
         client: Optional Intervals.icu client for provider-specific data fetching.
+        fetch_window: The exact source window and raw response counts used by this analysis.
 
     Returns:
         The analysis result including provider results and widgets.
     """
     activities = _filter_valid_activities(activities)
     wellness_data = _filter_valid_wellness(wellness_data or [])
+    activities, wellness_data = _clip_to_fetch_window(activities, wellness_data, fetch_window)
+    source_coverage = _source_coverage(fetch_window, activities=activities, wellness_data=wellness_data)
 
     if not activities and not wellness_data:
-        return AnalysisResult()
+        return AnalysisResult(source_coverage=source_coverage)
 
     # 1. Initialize DataFrame and daily aggregation
     _, daily = _init_activities_df(activities)
@@ -56,7 +67,7 @@ def compute_analysis(
     min_date, max_date = _get_analysis_range(daily, wellness_data)
 
     if min_date is None or max_date is None:
-        return AnalysisResult()
+        return AnalysisResult(source_coverage=source_coverage)
 
     all_dates = pl.DataFrame({"date": pl.date_range(start=min_date, end=max_date, interval="1d", eager=True)})
     daily = (
@@ -103,6 +114,84 @@ def compute_analysis(
         provider_results=provider_results,
         widgets=provider_widgets,
         daily_records=daily_records,
+        source_coverage=source_coverage,
+    )
+
+
+def _clip_to_fetch_window(
+    activities: list[ParsedActivity],
+    wellness_data: list[ParsedWellness],
+    fetch_window: AnalysisFetchWindow | None,
+) -> tuple[list[ParsedActivity], list[ParsedWellness]]:
+    """Keep retained records within the exact request dates.
+
+    Returns:
+        The activities and wellness rows inside the requested date range.
+    """
+    if fetch_window is None:
+        return activities, wellness_data
+    requested_from = fetch_window.requested_from.isoformat()
+    requested_through = fetch_window.requested_through.isoformat()
+    return (
+        [activity for activity in activities if requested_from <= activity.date <= requested_through],
+        [record for record in wellness_data if requested_from <= record.date <= requested_through],
+    )
+
+
+def _source_coverage(
+    fetch_window: AnalysisFetchWindow | None,
+    *,
+    activities: list[ParsedActivity],
+    wellness_data: list[ParsedWellness],
+) -> list[SourceCoverage]:
+    """Describe fetched windows and records retained after parsing and validation.
+
+    Returns:
+        Per-source request windows, response counts and retained date spans.
+    """
+    if fetch_window is None:
+        return []
+    return [
+        _source_coverage_row(
+            source="Activities",
+            requested_from=fetch_window.requested_from,
+            requested_through=fetch_window.requested_through,
+            returned_count=fetch_window.activities_returned,
+            dates=[activity.date for activity in activities],
+        ),
+        _source_coverage_row(
+            source="Wellness",
+            requested_from=fetch_window.requested_from,
+            requested_through=fetch_window.requested_through,
+            returned_count=fetch_window.wellness_returned,
+            dates=[record.date for record in wellness_data],
+        ),
+    ]
+
+
+def _source_coverage_row(
+    *,
+    source: str,
+    requested_from: date,
+    requested_through: date,
+    returned_count: int,
+    dates: list[str],
+) -> SourceCoverage:
+    """Create one source coverage row.
+
+    Returns:
+        The requested window and retained-record summary.
+    """
+    retained_count = len(dates)
+    return SourceCoverage(
+        source=source,
+        requested_from=requested_from.isoformat(),
+        requested_through=requested_through.isoformat(),
+        returned_count=returned_count,
+        retained_count=retained_count,
+        rejected_count=max(returned_count - retained_count, 0),
+        observed_from=min(dates) if dates else None,
+        observed_through=max(dates) if dates else None,
     )
 
 
