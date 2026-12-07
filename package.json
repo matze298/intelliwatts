@@ -9,7 +9,7 @@
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",
-    "autoprefixer": "^10.7.0",
+    "autoprefixer": "^10.7.1",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.3"
   },
@@ -22,7 +22,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@neon/config": "^1.14.8",
-    "@neon/env": "^2.1.11"
+    "@neon/config": "^1.14.17",
+    "@neon/env": "^2.1.20"
   }
 }
