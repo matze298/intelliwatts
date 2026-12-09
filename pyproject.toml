@@ -28,7 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = [
-    "playwright>=1.65.2",
+    "playwright>=1.65.3",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
