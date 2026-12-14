@@ -464,7 +464,7 @@ def test_generate_long_term_plan_for_user_creates_default_phase(monkeypatch: pyt
 
 
 def test_home_page_renders_long_term_goal_inputs_and_current_summary(
-    patch_planner_engines: None,  # ruff: ignore[unused-function-argument]
+    patch_planner_engines: None,  # ruff: ignore[unused-function-parameter]
     monkeypatch: pytest.MonkeyPatch,
     planner_user: User,
     test_app: FastAPI,
@@ -504,7 +504,7 @@ def test_home_page_renders_long_term_goal_inputs_and_current_summary(
 
 @pytest.mark.asyncio
 async def test_long_term_plan_post_redirects_after_success(
-    patch_planner_engines: None,  # ruff: ignore[unused-function-argument]
+    patch_planner_engines: None,  # ruff: ignore[unused-function-parameter]
     monkeypatch: pytest.MonkeyPatch,
     planner_test_engine: Engine,
     planner_user: User,
@@ -535,7 +535,7 @@ async def test_long_term_plan_post_redirects_after_success(
 
 @pytest.mark.asyncio
 async def test_long_term_goal_can_be_postponed_to_selected_start_date(
-    patch_planner_engines: None,  # ruff: ignore[unused-function-argument]
+    patch_planner_engines: None,  # ruff: ignore[unused-function-parameter]
     monkeypatch: pytest.MonkeyPatch,
     planner_test_engine: Engine,
     planner_user: User,
@@ -585,7 +585,7 @@ async def test_long_term_goal_can_be_postponed_to_selected_start_date(
 
 @pytest.mark.asyncio
 async def test_long_term_goal_accepts_current_week_monday(
-    patch_planner_engines: None,  # ruff: ignore[unused-function-argument]
+    patch_planner_engines: None,  # ruff: ignore[unused-function-parameter]
     monkeypatch: pytest.MonkeyPatch,
     planner_test_engine: Engine,
     planner_user: User,
@@ -616,7 +616,7 @@ async def test_long_term_goal_accepts_current_week_monday(
 
 @pytest.mark.asyncio
 async def test_saving_existing_earlier_start_date_preserves_its_value(
-    patch_planner_engines: None,  # ruff: ignore[unused-function-argument]
+    patch_planner_engines: None,  # ruff: ignore[unused-function-parameter]
     monkeypatch: pytest.MonkeyPatch,
     planner_test_engine: Engine,
     planner_user: User,
@@ -677,8 +677,8 @@ async def test_saving_existing_earlier_start_date_preserves_its_value(
         ),
     ],
 )
-async def test_long_term_plan_post_validates_bad_input(  # ruff: ignore[too-many-arguments, too-many-positional-arguments]
-    patch_planner_engines: None,  # ruff: ignore[unused-function-argument]
+async def test_long_term_plan_post_validates_bad_input(  # ruff: ignore[too-many-parameters, too-many-positional-parameters]
+    patch_planner_engines: None,  # ruff: ignore[unused-function-parameter]
     monkeypatch: pytest.MonkeyPatch,
     planner_test_engine: Engine,
     planner_user: User,

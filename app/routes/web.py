@@ -224,7 +224,7 @@ def _resolve_home_week_selection(session: Session, user: User | None, raw_week_s
     return WeekSelection(primary_goal, target_date, week_options, selected_week_start, None)
 
 
-def _render_plan_page(  # ruff: ignore[too-many-arguments]
+def _render_plan_page(  # ruff: ignore[too-many-parameters]
     request: Request,
     *,
     user: User | None,
@@ -384,7 +384,7 @@ def home(request: Request, user: Annotated[User | None, Depends(get_profile)]) -
     )
 
 
-def _render_long_term_goal_error(  # ruff: ignore[too-many-arguments]
+def _render_long_term_goal_error(  # ruff: ignore[too-many-parameters]
     request: Request,
     user: User,
     *,

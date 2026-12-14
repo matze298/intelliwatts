@@ -28,7 +28,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = [
-    "playwright>=1.65.3",
+    "playwright>=1.66.0",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
@@ -62,8 +62,8 @@ select = ["ALL"]
 # Google-specific relaxations
 ignore = [
     "missing-copyright-notice", # No copyright added yet
-    "incorrect-blank-line-before-class",   # One blank line before class (Google prefers no extra line)
-    "multi-line-summary-second-line",   # Multi-line docstring summary on first line
+    "incorrect-blank-line-before-class-docstring",   # One blank line before class (Google prefers no extra line)
+    "multiline-docstring-summary-on-first-line",   # Multi-line docstring summary on first line
     "line-too-long",   # Line length handled by formatter guidance
     "line-contains-todo", # Allow ToDo comments
     "raise-within-try", # Allow to raise Exceptions within try blocks

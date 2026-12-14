@@ -57,7 +57,7 @@ def test_get_or_create_active_phase(session: Session) -> None:
 @patch("app.services.planner.orchestrator.get_or_create_active_phase")
 @patch("app.services.planner.prompt.user_prompt")
 @pytest.mark.asyncio
-async def test_generate_weekly_plan(  # ruff: ignore[too-many-arguments, too-many-positional-arguments]
+async def test_generate_weekly_plan(  # ruff: ignore[too-many-parameters, too-many-positional-parameters]
     mock_user_prompt: MagicMock,
     mock_get_active_phase: MagicMock,
     mock_get_current_artifact: MagicMock,
@@ -190,7 +190,7 @@ async def test_generate_weekly_plan(  # ruff: ignore[too-many-arguments, too-man
 @patch("app.services.planner.orchestrator.get_or_create_active_phase")
 @patch("app.services.planner.prompt.user_prompt")
 @pytest.mark.asyncio
-async def test_generate_weekly_plan_uses_loaded_settings(  # ruff: ignore[too-many-arguments, too-many-positional-arguments]
+async def test_generate_weekly_plan_uses_loaded_settings(  # ruff: ignore[too-many-parameters, too-many-positional-parameters]
     mock_user_prompt: MagicMock,
     mock_get_active_phase: MagicMock,
     mock_get_current_artifact: MagicMock,

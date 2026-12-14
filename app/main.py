@@ -24,7 +24,7 @@ _LOGGER = logging.getLogger(__name__)
 
 
 @asynccontextmanager
-async def lifespan(app_: FastAPI) -> AsyncGenerator[None]:  # ruff: ignore[unused-function-argument]
+async def lifespan(app_: FastAPI) -> AsyncGenerator[None]:  # ruff: ignore[unused-function-parameter]
     """Lifespan for the FastAPI app.
 
     Yields:
