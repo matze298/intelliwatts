@@ -306,11 +306,11 @@ def mock_llm_response() -> LLMResponse:
 @patch("app.services.dashboard_data.parse_activities")
 @patch("app.services.dashboard_data.parse_wellness_list")
 @patch("app.services.dashboard_data.compute_analysis")
-def test_dashboard_flow(  # ruff: ignore[too-many-arguments, too-many-positional-arguments]
+def test_dashboard_flow(  # ruff: ignore[too-many-parameters, too-many-positional-parameters]
     mock_compute: MagicMock,
     mock_parse_w: MagicMock,
     mock_parse_a: MagicMock,
-    mock_client_class: MagicMock,  # ruff: ignore[unused-function-argument]
+    mock_client_class: MagicMock,  # ruff: ignore[unused-function-parameter]
     mock_activities: list[ParsedActivity],
     mock_wellness: list[ParsedWellness],
 ) -> None:
@@ -477,7 +477,7 @@ def test_dashboard_flow(  # ruff: ignore[too-many-arguments, too-many-positional
 @patch("app.services.dashboard_data.parse_activities")
 @patch("app.services.dashboard_data.parse_wellness_list")
 @patch("app.services.dashboard_data.compute_analysis")
-def test_dashboard_flow_passes_days_filter(  # ruff: ignore[too-many-arguments, too-many-positional-arguments]
+def test_dashboard_flow_passes_days_filter(  # ruff: ignore[too-many-parameters, too-many-positional-parameters]
     mock_compute: MagicMock,
     mock_parse_w: MagicMock,
     mock_parse_a: MagicMock,
@@ -582,7 +582,7 @@ async def test_long_term_goal_flow(monkeypatch: pytest.MonkeyPatch) -> None:
         def __init__(self, app: FastAPI) -> None:
             self.app = app
 
-        async def form(self) -> dict[str, str]:  # ruff: ignore[no-self-use]
+        async def form(self) -> dict[str, str]:  # ruff: ignore[unused-self]
             return {"primary_goal": "Peak for gravel race", "target_date": "2026-09-20"}
 
     # WHEN saving a long-term goal through the planner form

@@ -137,7 +137,7 @@ async def _fresh_revision_context(
     )
 
 
-async def update_training_plan(  # ruff: ignore[too-many-arguments]
+async def update_training_plan(  # ruff: ignore[too-many-parameters]
     user: User,
     feedback: str,
     settings: Settings | None = None,
@@ -261,7 +261,7 @@ async def update_training_plan(  # ruff: ignore[too-many-arguments]
     return {"plan": llm_response.plan, "plan_id": saved_plan_id, "week_start": monday}
 
 
-async def generate_weekly_plan(  # ruff: ignore[too-many-arguments]
+async def generate_weekly_plan(  # ruff: ignore[too-many-parameters]
     user: User,
     settings: Settings | None = None,
     *,
