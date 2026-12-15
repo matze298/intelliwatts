@@ -33,8 +33,10 @@ SLEEP_EVIDENCE_GUIDANCE = (
 
 FTP_PLANNING_GUIDANCE = (
     "Relative cycling prescription: generate a useful plan even if FTP is unknown, stale or unchanged; "
-    "a recent FTP test is not required. Use %FTP targets, recent workload, interval execution and recovery "
-    "to guide progression; give practical RPE and heart-rate/talk-test cues where appropriate. "
+    "a recent FTP test is not required. Set %FTP targets using recent workload and any interval results. "
+    "Give practical RPE and heart-rate/talk-test cues where appropriate. "
+    "When recent performance, recovery and the training phase support progression, "
+    "prescribe a specific increase in duration or intensity. Otherwise hold or reduce load and explain why. "
     "Do not invent watts, fitness changes or a test date, require testing, or reduce training solely because "
     "FTP evidence is missing or old. If execution suggests the training FTP is inaccurate, suggest optional "
     "calibration rather than silently changing it."

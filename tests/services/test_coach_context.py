@@ -109,6 +109,27 @@ def test_build_coach_context_produces_weekly_and_daily_sections(
     assert "Recent Training" not in context.render()
 
 
+@pytest.mark.parametrize("with_history", [True, False])
+def test_missing_plan_is_not_a_reason_to_reduce_load(
+    coach_phase: TrainingPhase, coach_daily_records: list[dict[str, object]], *, with_history: bool
+) -> None:
+    """Report gaps without assuming low capacity or readiness to progress."""
+    # GIVEN a goal without a saved long-term plan
+    records = coach_daily_records if with_history else []
+    # WHEN assembling the coach's brief
+    brief = coach_context.build_coach_context(
+        daily_records=records, phase=coach_phase, artifact=None, week_start=date(2026, 5, 11)
+    ).brief_context
+    # THEN distinguish a missing plan from a missing training baseline
+    assert "conservatively" not in brief
+    if with_history:
+        assert "recorded cycling" in brief
+        assert "No long-term block" in brief
+    else:
+        assert "Recent training data unavailable" in brief
+        assert "athlete-reported" in brief
+
+
 def test_user_prompt_uses_deduplicated_sections() -> None:
     """The prompt helper should keep the coach text in explicit sections."""
     # GIVEN structured prompt sections
