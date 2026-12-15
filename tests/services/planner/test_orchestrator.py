@@ -7,12 +7,16 @@ from unittest.mock import ANY, AsyncMock, MagicMock, patch
 import pytest
 from sqlmodel import Session, select
 
+from app.intervals.models import AnalysisResult, SourceCoverage
+from app.intervals.parser.activity import ParsedActivity
 from app.models.plan import (
     LongTermPlanArtifact,
     LongTermPlanBlock,
     LongTermPlanStructuredData,
     TrainingPhase,
     TrainingPlan,
+    WorkoutDelivery,
+    WorkoutDeliveryStatus,
 )
 from app.models.user import User
 from app.planning.llm import LLMResponse
@@ -477,3 +481,103 @@ async def test_fresh_revision_context_uses_latest_completed_activity_and_calenda
     assert "Scheduled calendar commitments" in context
     assert "prior 56d" in context
     assert len(context) < 2300
+
+
+@pytest.mark.asyncio
+async def test_revision_prompt_uses_fresh_activity_pairing() -> None:
+    """Revision context uses its fresh parsed activity result for event pairing."""
+    # GIVEN a prior published plan and a fresh analysis linked to its event
+    phase = TrainingPhase(
+        user_id=uuid.uuid4(),
+        primary_goal="Build FTP",
+        start_date=date(2026, 11, 2),
+        end_date=date(2026, 12, 20),
+        target_date=date(2026, 12, 20),
+    )
+    previous_plan = TrainingPlan(
+        id=uuid.UUID("00000000-0000-0000-0000-000000000321"),
+        phase_id=phase.id,
+        week_start=date(2026, 11, 9),
+        raw_content="",
+        workout_data=[{"day": "Wednesday", "workout_name": "Threshold", "segments": []}],
+    )
+    previous_delivery = WorkoutDelivery(
+        training_plan_id=previous_plan.id,
+        status=WorkoutDeliveryStatus.PUBLISHED,
+        staged_payload=[
+            {
+                "category": "WORKOUT",
+                "start_date_local": "2026-11-11T00:00:00",
+                "type": "Ride",
+                "name": "Threshold",
+                "description": "",
+                "external_id": f"{previous_plan.id}-0",
+            }
+        ],
+        published_payload=[{"id": 987, "external_id": f"{previous_plan.id}-0"}],
+    )
+    activity = ParsedActivity(
+        date="2026-11-11",
+        duration_h=1.0,
+        training_stress=70.0,
+        avg_power=200.0,
+        type="Ride",
+        calories=600,
+        avg_hr=145.0,
+        max_hr=175.0,
+        distance_km=40.0,
+        elevation_gain=400.0,
+        hr_zone_times=None,
+        power_zone_times=None,
+        activity_id="ride-987",
+        paired_event_id="987",
+    )
+    analysis = AnalysisResult(
+        activity_records=[activity],
+        source_coverage=[
+            SourceCoverage(
+                source="Activities",
+                requested_from="2026-11-09",
+                requested_through="2026-11-15",
+                returned_count=1,
+                retained_count=1,
+                rejected_count=0,
+                observed_from="2026-11-11",
+                observed_through="2026-11-11",
+            )
+        ],
+    )
+    with (
+        patch("app.services.planner.orchestrator._make_intervals_client", return_value=MagicMock()),
+        patch("app.services.planner.orchestrator._get_analysis", return_value=analysis),
+        patch("app.services.planner.orchestrator.datetime") as mock_datetime,
+        patch("app.services.planner.orchestrator.build_coach_context") as coach_builder,
+        patch(
+            "app.services.planner.orchestrator.registry.get_specialist_context",
+            new_callable=AsyncMock,
+            return_value="",
+        ),
+        patch("app.services.planner.orchestrator.load_week_commitments", return_value=""),
+    ):
+        mock_datetime.now.return_value = datetime(2026, 11, 20, tzinfo=UTC)
+        coach = MagicMock(brief_context="Recent training")
+        coach.daily_ledger = []
+        coach_builder.return_value = coach
+
+        # WHEN revision context is refreshed for the next week
+        context = await orchestrator._fresh_revision_context(
+            settings=MagicMock(ANALYSIS_DAYS=120),
+            phase=phase,
+            artifact=None,
+            week_start=date(2026, 11, 16),
+            previous_week=orchestrator.PreviousWeekContext(
+                plan=previous_plan,
+                delivery=previous_delivery,
+                planned_context="",
+            ),
+        )
+
+    # THEN the fresh event pairing appears as matched evidence
+    assert "CYCLING EXECUTION EVIDENCE" in context
+    assert "planned 2026-11-11: matched (event 987)" in context
+    assert "activity IDs ride-987" in context

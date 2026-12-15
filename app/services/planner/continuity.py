@@ -2,20 +2,35 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from sqlmodel import Session, select
 
-from app.models.plan import TrainingPlan
+from app.models.plan import TrainingPlan, WorkoutDelivery
+from app.services.planner.adherence import build_adherence_summary
 from app.services.workout_delivery import _workout_calendar_date
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from uuid import UUID
+
+    from app.intervals.models import SourceCoverage
+    from app.intervals.parser.activity import ParsedActivity
 
 MAX_PLANNED_WORKOUTS = 12
 MAX_PLAN_NARRATIVE_CHARS = 3200
 MAX_WORKOUT_DESCRIPTION_CHARS = 200
+
+
+@dataclass(frozen=True)
+class AdherenceEvidenceInput:
+    """Fresh activity facts for extending saved-plan context."""
+
+    activities: Sequence[ParsedActivity]
+    activity_coverage: SourceCoverage | None
+    as_of: date
 
 
 def _one_line(value: object, max_chars: int) -> str:
@@ -116,7 +131,13 @@ def format_previous_week_plan(plan: TrainingPlan) -> str:
     return "\n".join(lines)
 
 
-def load_previous_week_plan_context(*, session: Session, phase_id: UUID, week_start: date) -> str:
+def load_previous_week_plan_context(
+    *,
+    session: Session,
+    phase_id: UUID,
+    week_start: date,
+    adherence_evidence: AdherenceEvidenceInput | None = None,
+) -> str:
     """Read the adjacent preceding week of the same training phase, if saved.
 
     Returns:
@@ -129,4 +150,17 @@ def load_previous_week_plan_context(*, session: Session, phase_id: UUID, week_st
             TrainingPlan.week_start == preceding_monday,
         )
     ).first()
-    return format_previous_week_plan(plan) if plan is not None else ""
+    if plan is None:
+        return ""
+    context = format_previous_week_plan(plan)
+    if adherence_evidence is None:
+        return context
+    delivery = session.exec(select(WorkoutDelivery).where(WorkoutDelivery.training_plan_id == plan.id)).first()
+    adherence = build_adherence_summary(
+        plan=plan,
+        delivery=delivery,
+        activities=adherence_evidence.activities,
+        activity_coverage=adherence_evidence.activity_coverage,
+        as_of=adherence_evidence.as_of,
+    ).render()
+    return "\n\n".join(filter(None, (context, adherence)))

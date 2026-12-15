@@ -1,16 +1,20 @@
 """Synthetic coverage for saved prior-week prescriptions in planner context."""
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import requests
 
-from app.models.plan import TrainingPhase, TrainingPlan
+from app.intervals.models import SourceCoverage
+from app.intervals.parser.activity import ParsedActivity
+from app.models.plan import TrainingPhase, TrainingPlan, WorkoutDelivery, WorkoutDeliveryStatus
 from app.models.user import User
 from app.services.planner.continuity import (
     MAX_PLAN_NARRATIVE_CHARS,
+    AdherenceEvidenceInput,
     format_previous_week_plan,
     load_previous_week_plan_context,
 )
@@ -47,6 +51,56 @@ def _previous_week_plan(phase_id: uuid.UUID, *, week_start: date = date(2026, 11
     )
 
 
+def _published_delivery(plan: TrainingPlan) -> WorkoutDelivery:
+    return WorkoutDelivery(
+        training_plan_id=plan.id,
+        status=WorkoutDeliveryStatus.PUBLISHED,
+        staged_payload=[
+            {
+                "category": "WORKOUT",
+                "start_date_local": "2026-11-11T00:00:00",
+                "type": "Ride",
+                "name": "Threshold build",
+                "description": "",
+                "external_id": f"{plan.id}-0",
+            }
+        ],
+        published_payload=[{"id": 123, "external_id": f"{plan.id}-0"}],
+    )
+
+
+def _linked_activity(event_id: str | None) -> ParsedActivity:
+    return ParsedActivity(
+        date="2026-11-12",
+        duration_h=1.0,
+        training_stress=60.0,
+        avg_power=180.0,
+        type="Ride",
+        calories=500,
+        avg_hr=140.0,
+        max_hr=170.0,
+        distance_km=35.0,
+        elevation_gain=350.0,
+        hr_zone_times=None,
+        power_zone_times=None,
+        activity_id="ride-123",
+        paired_event_id=event_id,
+    )
+
+
+def _activity_coverage() -> SourceCoverage:
+    return SourceCoverage(
+        source="Activities",
+        requested_from="2026-11-09",
+        requested_through="2026-11-15",
+        returned_count=1,
+        retained_count=1,
+        rejected_count=0,
+        observed_from="2026-11-12",
+        observed_through="2026-11-12",
+    )
+
+
 def test_prior_week_plan_is_explicitly_planned_even_when_not_finished(session: Session) -> None:
     """Saved prescriptions must never be represented as performed training."""
     # GIVEN week one saved before selecting week two, and an unrelated athlete/phase
@@ -79,6 +133,61 @@ def test_no_adjacent_plan_does_not_invent_history(session: Session) -> None:
 
     # THEN no historic planned work is invented
     assert not result
+
+
+def test_previous_week_context_includes_linked_activity_evidence(session: Session) -> None:
+    """The saved prior-week plan can be joined to a linked activity for prompts."""
+    # GIVEN a saved plan, published event, linked activity and verified coverage
+    phase_id = uuid.uuid4()
+    plan = _previous_week_plan(phase_id)
+    session.add(plan)
+    session.add(_published_delivery(plan))
+    session.commit()
+
+    # WHEN assembling context with fresh activity evidence
+    context = load_previous_week_plan_context(
+        session=session,
+        phase_id=phase_id,
+        week_start=date(2026, 11, 16),
+        adherence_evidence=AdherenceEvidenceInput(
+            activities=[_linked_activity("123")],
+            activity_coverage=_activity_coverage(),
+            as_of=date(2026, 11, 20),
+        ),
+    )
+
+    # THEN planned and shifted execution evidence remain distinct
+    assert "PRECEDING WEEK SAVED PLAN — PLANNED ONLY" in context
+    assert "CYCLING EXECUTION EVIDENCE" in context
+    assert "planned 2026-11-11: shifted (event 123)" in context
+    assert "activity 2026-11-12" in context
+
+
+def test_previous_week_context_keeps_unmatched_workout_not_observed(session: Session) -> None:
+    """Covered unmatched workouts are not described as missed or cancelled."""
+    # GIVEN a saved published prescription and no linked activity in covered dates
+    phase_id = uuid.uuid4()
+    plan = _previous_week_plan(phase_id)
+    session.add(plan)
+    session.add(_published_delivery(plan))
+    session.commit()
+
+    # WHEN assembling context with an empty but covered activities response
+    context = load_previous_week_plan_context(
+        session=session,
+        phase_id=phase_id,
+        week_start=date(2026, 11, 16),
+        adherence_evidence=AdherenceEvidenceInput(
+            activities=[],
+            activity_coverage=_activity_coverage(),
+            as_of=date(2026, 11, 20),
+        ),
+    )
+
+    # THEN the uncertainty is explicit
+    assert "not_observed (event 123)" in context
+    assert "does not mean missed or cancelled" in context
+    assert "missed workout" not in context
 
 
 def test_plan_context_is_bounded_and_keeps_invalid_dates_uncertain() -> None:
@@ -168,7 +277,9 @@ async def test_revision_prompt_refreshes_previous_week_plan(session: Session) ->
     )
     session.add(phase)
     session.flush()
-    session.add(_previous_week_plan(phase.id))
+    previous_plan = _previous_week_plan(phase.id)
+    session.add(previous_plan)
+    session.add(_published_delivery(previous_plan))
     session.add(TrainingPlan(phase_id=phase.id, week_start=date(2026, 11, 16), raw_content="Week two draft"))
     session.commit()
     settings = MagicMock()
@@ -190,8 +301,57 @@ async def test_revision_prompt_refreshes_previous_week_plan(session: Session) ->
         )
 
     # THEN the revision contains an up-to-date, explicitly planned earlier week
+    fresh.assert_awaited_once()
+    fresh_call = fresh.await_args_list[0]
+    assert fresh_call.kwargs["previous_week"].plan.id == previous_plan.id
+    assert fresh_call.kwargs["previous_week"].delivery.status == WorkoutDeliveryStatus.PUBLISHED
     latest = result["prompt"][-1]["content"]
     assert "Latest observed activity" in latest
     assert "PRECEDING WEEK SAVED PLAN — PLANNED ONLY" in latest
     assert "[PLANNED] 2026-11-11: Threshold build" in latest
     assert "Adjust following week" in latest
+
+
+@pytest.mark.asyncio
+async def test_revision_prompt_reports_adherence_unavailable_on_provider_error(session: Session) -> None:
+    """A provider failure retains the existing fresh-context fallback."""
+    # GIVEN a saved current-week plan when fresh Intervals.icu requests will fail
+    user = User()
+    session.add(user)
+    session.flush()
+    phase = TrainingPhase(
+        user_id=user.id,
+        primary_goal="Bike fitness",
+        start_date=date(2026, 11, 9),
+        end_date=date(2026, 12, 20),
+        target_date=date(2026, 12, 20),
+    )
+    session.add(phase)
+    session.flush()
+    current_plan = TrainingPlan(phase_id=phase.id, week_start=date(2026, 11, 16), raw_content="Current plan")
+    session.add(current_plan)
+    session.commit()
+
+    # WHEN building a revision after the fresh analysis provider errors
+    with (
+        patch("app.services.planner.orchestrator.Session", return_value=session),
+        patch("app.services.planner.orchestrator.get_or_create_active_phase", return_value=phase),
+        patch("app.services.planner.orchestrator.datetime") as mock_datetime,
+        patch("app.services.planner.orchestrator._make_intervals_client", return_value=MagicMock()),
+        patch(
+            "app.services.planner.orchestrator._get_analysis",
+            side_effect=requests.ConnectionError("provider unavailable"),
+        ),
+    ):
+        mock_datetime.now.return_value = datetime(2026, 11, 20, tzinfo=UTC)
+        result = await update_training_plan(
+            user,
+            "Keep the next week easy",
+            MagicMock(ANALYSIS_DAYS=120, LANGUAGE_MODEL="manual"),
+            week_start=date(2026, 11, 16),
+            prompt_only=True,
+        )
+
+    # THEN the revision explicitly states that fresh evidence is unavailable
+    latest = result["prompt"][-1]["content"]
+    assert "Fresh Intervals.icu context unavailable" in latest
