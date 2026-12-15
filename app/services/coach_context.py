@@ -322,7 +322,10 @@ def _build_brief_context(
         A short coaching context with observed trends, not a medical assessment.
     """
     if not records:
-        return f"Recent training data unavailable; plan conservatively for {phase.primary_goal}."
+        return (
+            f"Recent training data unavailable. For {phase.primary_goal}, use athlete-reported training if available. "
+            "Otherwise make the starting load conditional on recent tolerance."
+        )
 
     observation_date = as_of or records[-1].date
     recent = [record for record in records if observation_date - timedelta(days=RECENT_BRIEF_DAYS) < record.date]
@@ -485,7 +488,7 @@ def _current_block_hint(artifact: LongTermPlanArtifact | None, week_start: date)
         A short long-term planning hint.
     """
     if artifact is None:
-        return f"Plan the week of {week_start.isoformat()} conservatively."
+        return f"No long-term block specified for the week of {week_start.isoformat()}."
 
     structured_data: LongTermPlanStructuredData = artifact.structured_data
     blocks = structured_data.get("blocks", [])

@@ -27,6 +27,16 @@ from app.services.planner import (
 )
 
 
+def _assert_weekly_guidance(prompt: str) -> None:
+    """Check that new plans and revisions receive the same progression and recovery guidance."""
+    assert "a recent FTP test is not required" in prompt
+    assert "Sleep evidence" in prompt
+    assert "Cycling volume objective" in prompt
+    assert "recent performance, recovery and the training phase support progression" in prompt
+    assert "prescribe a specific increase in duration or intensity" in prompt
+    assert "hold or reduce load and explain why" in prompt
+
+
 def test_get_or_create_active_phase(session: Session) -> None:
     """Test get_or_create_active_phase creates default if none exists."""
     # GIVEN: A user ID and a fresh session.
@@ -170,9 +180,7 @@ async def test_generate_weekly_plan(  # ruff: ignore[too-many-parameters, too-ma
     assert messages[0]["content"] == "custom system prompt"
     assert messages[1]["content"] == result["summary"]
     assert "2026-06-01 to 2026-06-07" in messages[1]["content"]
-    assert "a recent FTP test is not required" in messages[1]["content"]
-    assert "Sleep evidence" in messages[1]["content"]
-    assert "Cycling volume objective" in messages[1]["content"]
+    _assert_weekly_guidance(messages[1]["content"])
     assert "Do not create, move, or schedule any NEW workout" in messages[1]["content"]
     assert "long-term training phase starts on 2026-05-05" in messages[1]["content"]
     assert result["plan"] == "test plan"
@@ -349,9 +357,7 @@ async def test_update_training_plan_uses_history(
     assert "Initial Plan" in passed_messages[2]["content"]
     assert passed_messages[3]["content"].startswith("make it harder\n\nLatest recorded context")
     assert "Soccer yesterday; HRV below personal baseline" in passed_messages[3]["content"]
-    assert "a recent FTP test is not required" in passed_messages[3]["content"]
-    assert "Sleep evidence" in passed_messages[3]["content"]
-    assert "Cycling volume objective" in passed_messages[3]["content"]
+    _assert_weekly_guidance(passed_messages[3]["content"])
     assert "Today's date is 2026-04-21" in passed_messages[3]["content"]
     assert "2026-04-20 to 2026-04-26" in passed_messages[3]["content"]
     assert "existing workouts already assigned to past dates may be retained unchanged" in passed_messages[3]["content"]
