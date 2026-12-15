@@ -3,13 +3,14 @@
 import logging
 import math
 from dataclasses import replace
+from datetime import date
 from typing import TYPE_CHECKING, cast
 from unittest.mock import MagicMock
 
 import pytest
 
 from app.intervals.analysis import calculate_watts_per_kg, compute_analysis, compute_load
-from app.intervals.models import AnalysisResult
+from app.intervals.models import AnalysisFetchWindow, AnalysisResult
 from app.intervals.parser.activity import ParsedActivity
 from app.intervals.parser.wellness import ParsedWellness
 
@@ -109,6 +110,38 @@ def test_compute_analysis_exposes_daily_records(activities: list[ParsedActivity]
     assert analysis.daily_records[0]["sleep_duration_h"] == 7.5
     assert "sleep_quality" not in analysis.daily_records[0]
     assert analysis.to_dict()["daily_records"][0]["date"] == "2026-04-01"
+
+
+def test_compute_analysis_retains_clipped_activity_records(activities: list[ParsedActivity]) -> None:
+    """Keep parsed activities only inside the exact request window."""
+    # GIVEN one in-window linked activity and one out-of-window linked activity
+    in_window = replace(activities[0], paired_event_id="123")
+    out_of_window = replace(activities[0], date="2026-04-03", paired_event_id="456")
+    fetch_window = AnalysisFetchWindow(
+        requested_from=date(2026, 4, 1),
+        requested_through=date(2026, 4, 2),
+        activities_returned=2,
+        wellness_returned=0,
+    )
+
+    # WHEN computing analysis with the exact request window
+    analysis = compute_analysis([in_window, out_of_window], fetch_window=fetch_window)
+
+    # THEN only the validated activity within the request window is retained
+    assert analysis.activity_records == [in_window]
+    assert analysis.activity_records[0].paired_event_id == "123"
+
+
+def test_analysis_result_to_dict_omits_internal_activity_records(activities: list[ParsedActivity]) -> None:
+    """Keep parsed linkage metadata out of the dashboard serialization shape."""
+    # GIVEN an analysis result that retains activity records internally
+    analysis = AnalysisResult(activity_records=activities)
+
+    # WHEN serializing the result
+    serialized = analysis.to_dict()
+
+    # THEN the dashboard payload omits internal per-activity records
+    assert "activity_records" not in serialized
 
 
 def test_compute_analysis_missing_days(activities: list[ParsedActivity]) -> None:

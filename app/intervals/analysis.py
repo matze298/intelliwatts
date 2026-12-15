@@ -58,7 +58,7 @@ def compute_analysis(
     source_coverage = _source_coverage(fetch_window, activities=activities, wellness_data=wellness_data)
 
     if not activities and not wellness_data:
-        return AnalysisResult(source_coverage=source_coverage)
+        return AnalysisResult(source_coverage=source_coverage, activity_records=activities)
 
     # 1. Initialize DataFrame and daily aggregation
     _, daily = _init_activities_df(activities)
@@ -67,7 +67,7 @@ def compute_analysis(
     min_date, max_date = _get_analysis_range(daily, wellness_data)
 
     if min_date is None or max_date is None:
-        return AnalysisResult(source_coverage=source_coverage)
+        return AnalysisResult(source_coverage=source_coverage, activity_records=activities)
 
     all_dates = pl.DataFrame({"date": pl.date_range(start=min_date, end=max_date, interval="1d", eager=True)})
     daily = (
@@ -115,6 +115,7 @@ def compute_analysis(
         widgets=provider_widgets,
         daily_records=daily_records,
         source_coverage=source_coverage,
+        activity_records=activities,
     )
 
 
