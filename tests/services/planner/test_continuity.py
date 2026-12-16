@@ -159,7 +159,7 @@ def test_previous_week_context_includes_linked_activity_evidence(session: Sessio
     # THEN planned and shifted execution evidence remain distinct
     assert "PRECEDING WEEK SAVED PLAN — PLANNED ONLY" in context
     assert "CYCLING EXECUTION EVIDENCE" in context
-    assert "planned 2026-11-11: shifted (event 123)" in context
+    assert "Workout 1: planned 2026-11-11: shifted" in context
     assert "activity 2026-11-12" in context
 
 
@@ -185,7 +185,7 @@ def test_previous_week_context_keeps_unmatched_workout_not_observed(session: Ses
     )
 
     # THEN the uncertainty is explicit
-    assert "not_observed (event 123)" in context
+    assert "Workout 1: planned 2026-11-11: not_observed" in context
     assert "does not mean missed or cancelled" in context
     assert "missed workout" not in context
 

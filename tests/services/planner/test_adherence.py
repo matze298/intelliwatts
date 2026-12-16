@@ -128,6 +128,27 @@ def test_summary_does_not_match_by_date_or_workout_name() -> None:
     assert statuses == ["not_observed", "not_observed"]
 
 
+def test_summary_does_not_count_noncycling_activity_for_cycling_event() -> None:
+    """A stable link does not turn a noncycling activity into cycling adherence."""
+    # GIVEN a Run linked to a published cycling workout
+    plan = _plan()
+    run = _activity(event_id="101")
+    run.type = "Run"
+    summary = build_adherence_summary(
+        plan=plan,
+        delivery=_delivery(plan),
+        activities=[run],
+        activity_coverage=_coverage(),
+        as_of=date(2026, 11, 20),
+    )
+
+    # WHEN classifying the cycling prescription
+    status = summary.records[0].status
+
+    # THEN the noncycling record is excluded from evidence
+    assert status == "not_observed"
+
+
 def test_summary_marks_shifted_link_and_renders_actual_date_and_metrics() -> None:
     """A stable link preserves the actual local date and available activity facts."""
     # GIVEN the Threshold event is linked to an activity two days later
@@ -292,3 +313,124 @@ def test_summary_marks_duplicate_event_ids_and_multiple_activity_links_ambiguous
     assert multiple_summary.records[0].activity_ids == ["ride-a", "ride-b"]
     assert multiple_summary.records[0].actual_duration_h is None
     assert multiple_summary.records[0].actual_training_stress is None
+
+
+def test_summary_detects_event_receipt_without_external_id_as_duplicate() -> None:
+    """A duplicate event ID remains ambiguous even if one receipt lacks its external ID."""
+    # GIVEN two published receipts sharing an event ID, only one with a plan reference
+    plan = _plan()
+    delivery = _delivery(
+        plan,
+        published=[{"id": 101, "external_id": f"{plan.id}-0"}, {"id": 101}],
+    )
+    summary = build_adherence_summary(
+        plan=plan,
+        delivery=delivery,
+        activities=[_activity(event_id="101")],
+        activity_coverage=_coverage(),
+        as_of=date(2026, 11, 20),
+    )
+
+    # WHEN resolving the published receipt
+    status = summary.records[0].status
+
+    # THEN the duplicated provider ID is not awarded to either workout
+    assert status == "ambiguous"
+
+
+def test_summary_marks_activity_id_reused_across_events_ambiguous() -> None:
+    """The same provider activity ID cannot be credited to two event IDs."""
+    # GIVEN distinct event links that claim the same provider activity ID
+    plan = _plan()
+    summary = build_adherence_summary(
+        plan=plan,
+        delivery=_delivery(plan),
+        activities=[
+            _activity(event_id="101", activity_id="ride-duplicate"),
+            _activity(event_id="102", activity_id="ride-duplicate"),
+        ],
+        activity_coverage=_coverage(),
+        as_of=date(2026, 11, 20),
+    )
+
+    # WHEN resolving both events
+    statuses = [record.status for record in summary.records]
+
+    # THEN neither event is treated as an unambiguous activity
+    assert statuses == ["ambiguous", "ambiguous"]
+
+
+def test_summary_surfaces_duplicate_and_invalid_staged_rows() -> None:
+    """Broken published staging evidence is not silently dropped or date-guessed."""
+    # GIVEN duplicate staged identity or a malformed staged date for a published event
+    plan = _plan()
+    duplicate_delivery = _delivery(plan)
+    duplicate_delivery.staged_payload.append(duplicate_delivery.staged_payload[0])
+    invalid_delivery = _delivery(plan)
+    invalid_delivery.staged_payload[0]["start_date_local"] = "not-a-date"
+
+    # WHEN resolving each delivery
+    duplicate = build_adherence_summary(
+        plan=plan,
+        delivery=duplicate_delivery,
+        activities=[],
+        activity_coverage=_coverage(),
+        as_of=date(2026, 11, 20),
+    )
+    invalid = build_adherence_summary(
+        plan=plan,
+        delivery=invalid_delivery,
+        activities=[],
+        activity_coverage=_coverage(),
+        as_of=date(2026, 11, 20),
+    )
+
+    # THEN both records remain present with explicit ambiguity or unavailable status
+    assert duplicate.records[0].status == "ambiguous"
+    assert invalid.records[0].status == "unavailable"
+
+
+def test_summary_flags_partial_coverage_for_linked_shift_and_hides_provider_ids() -> None:
+    """Positive links retain dates but make incomplete window coverage visible."""
+    # GIVEN a shifted linked activity when the request starts after the planned date
+    plan = _plan()
+    summary = build_adherence_summary(
+        plan=plan,
+        delivery=_delivery(plan),
+        activities=[_activity(event_id="101", activity_id="private-activity-id", activity_date="2026-11-12")],
+        activity_coverage=_coverage(requested_from=date(2026, 11, 12)),
+        as_of=date(2026, 11, 20),
+    )
+
+    # WHEN rendering bounded evidence
+    rendered = summary.render()
+
+    # THEN the shift is qualified and opaque provider identifiers stay internal
+    assert summary.records[0].coverage_complete is False
+    assert "coverage partial" in rendered
+    assert "private-activity-id" not in rendered
+    assert "(event 101)" not in rendered
+
+
+def test_summary_uses_shared_short_workout_numbers_for_same_day_sessions() -> None:
+    """Same-day prescriptions remain distinguishable without exposing raw IDs."""
+    # GIVEN two published prescriptions staged on the same local date
+    plan = _plan()
+    delivery = _delivery(plan)
+    delivery.staged_payload[1]["start_date_local"] = "2026-11-11T00:00:00"
+    summary = build_adherence_summary(
+        plan=plan,
+        delivery=delivery,
+        activities=[_activity(event_id="101"), _activity(event_id="102", activity_id="ride-2")],
+        activity_coverage=_coverage(),
+        as_of=date(2026, 11, 20),
+    )
+
+    # WHEN rendering the matched sessions
+    rendered = summary.render()
+
+    # THEN each uses the matching shared ordinal and neither provider ID is shown
+    assert "Workout 1" in rendered
+    assert "Workout 2" in rendered
+    assert "101" not in rendered
+    assert "102" not in rendered

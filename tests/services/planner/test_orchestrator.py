@@ -579,5 +579,7 @@ async def test_revision_prompt_uses_fresh_activity_pairing() -> None:
 
     # THEN the fresh event pairing appears as matched evidence
     assert "CYCLING EXECUTION EVIDENCE" in context
-    assert "planned 2026-11-11: matched (event 987)" in context
-    assert "activity IDs ride-987" in context
+    assert "Workout 1: planned 2026-11-11: matched" in context
+    assert "activity 2026-11-11" in context
+    assert "ride-987" not in context
+    assert "987" not in context

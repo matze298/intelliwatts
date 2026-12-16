@@ -95,7 +95,7 @@ def format_previous_week_plan(plan: TrainingPlan) -> str:
     ]
     if plan.workout_data:
         lines.append("Structured cycling prescriptions (every item is PLANNED, not performed):")
-        for workout in plan.workout_data[:MAX_PLANNED_WORKOUTS]:
+        for index, workout in enumerate(plan.workout_data[:MAX_PLANNED_WORKOUTS], start=1):
             if not isinstance(workout, dict):
                 continue
             try:
@@ -105,7 +105,7 @@ def format_previous_week_plan(plan: TrainingPlan) -> str:
             name = _one_line(workout.get("workout_name"), 100) or "Unnamed workout"
             description = _one_line(workout.get("description"), MAX_WORKOUT_DESCRIPTION_CHARS)
             segments = _segment_outline(workout)
-            line = f"- [PLANNED] {planned_date}: {name}"
+            line = f"- [PLANNED] {planned_date}: {name} (Workout {index})"
             if description:
                 line += f" — {description}"
             if segments:
