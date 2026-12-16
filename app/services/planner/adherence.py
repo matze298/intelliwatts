@@ -127,16 +127,6 @@ class _PlannedWorkout:
     staging_status: AdherenceStatus | None
 
 
-@dataclass(frozen=True)
-class _PlannedWorkoutInput:
-    workout: dict[str, object]
-    week_start: date
-    external_id: str
-    workout_number: int
-    staged: Sequence[Mapping[str, object]]
-    published: bool
-
-
 def build_adherence_summary(
     *,
     plan: TrainingPlan | None,
@@ -172,14 +162,11 @@ def build_adherence_summary(
             continue
         external_id = f"{plan.id}-{index}"
         planned = _planned_workout(
-            _PlannedWorkoutInput(
-                workout=workout,
-                week_start=plan.week_start,
-                external_id=external_id,
-                workout_number=index + 1,
-                staged=delivery_indexes.staged_by_external.get(external_id, []),
-                published=delivery is not None and delivery.status == WorkoutDeliveryStatus.PUBLISHED,
-            )
+            workout=workout,
+            plan=plan,
+            index=index,
+            staged=delivery_indexes.staged_by_external.get(external_id, []),
+            published=delivery is not None and delivery.status == WorkoutDeliveryStatus.PUBLISHED,
         )
         if planned is None:
             continue
@@ -224,23 +211,28 @@ def _activity_index(activities: Sequence[ParsedActivity]) -> _ActivityIndex:
     return _ActivityIndex(indexed, ambiguous_events)
 
 
-def _planned_workout(workout_input: _PlannedWorkoutInput) -> _PlannedWorkout | None:
+def _planned_workout(
+    *,
+    workout: dict[str, object],
+    plan: TrainingPlan,
+    index: int,
+    staged: Sequence[Mapping[str, object]],
+    published: bool,
+) -> _PlannedWorkout | None:
     staging_status: AdherenceStatus | None = None
-    if len(workout_input.staged) > 1:
-        staging_status = "ambiguous" if workout_input.published else None
-    planned_date = (
-        _local_date(workout_input.staged[0].get("start_date_local")) if len(workout_input.staged) == 1 else None
-    )
+    if len(staged) > 1:
+        staging_status = "ambiguous" if published else None
+    planned_date = _local_date(staged[0].get("start_date_local")) if len(staged) == 1 else None
     if planned_date is None:
-        if workout_input.published and staging_status is None:
+        if published and staging_status is None:
             staging_status = "unavailable"
         try:
-            planned_date = _workout_calendar_date(workout_input.workout, workout_input.week_start)
+            planned_date = _workout_calendar_date(workout, plan.week_start)
         except ValueError:
             return None
     return _PlannedWorkout(
-        workout_input.external_id,
-        workout_input.workout_number,
+        f"{plan.id}-{index}",
+        index + 1,
         planned_date,
         staging_status,
     )

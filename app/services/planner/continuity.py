@@ -33,6 +33,15 @@ class AdherenceEvidenceInput:
     as_of: date
 
 
+@dataclass(frozen=True)
+class PreviousWeekContext:
+    """Saved prior plan, its delivery receipt and planned-only prompt text."""
+
+    plan: TrainingPlan | None
+    delivery: WorkoutDelivery | None
+    planned_context: str
+
+
 def _one_line(value: object, max_chars: int) -> str:
     """Keep a saved free-text field short and on one line.
 
@@ -131,6 +140,30 @@ def format_previous_week_plan(plan: TrainingPlan) -> str:
     return "\n".join(lines)
 
 
+def load_previous_week_plan(
+    *,
+    session: Session,
+    phase_id: UUID,
+    week_start: date,
+) -> PreviousWeekContext:
+    """Load the adjacent preceding plan and its delivery receipt, if present.
+
+    Returns:
+        The saved plan, receipt, and planned-only prompt text; empty when absent.
+    """
+    preceding_monday = week_start - timedelta(days=7)
+    plan = session.exec(
+        select(TrainingPlan).where(
+            TrainingPlan.phase_id == phase_id,
+            TrainingPlan.week_start == preceding_monday,
+        )
+    ).first()
+    if plan is None:
+        return PreviousWeekContext(None, None, "")
+    delivery = session.exec(select(WorkoutDelivery).where(WorkoutDelivery.training_plan_id == plan.id)).first()
+    return PreviousWeekContext(plan, delivery, format_previous_week_plan(plan))
+
+
 def load_previous_week_plan_context(
     *,
     session: Session,
@@ -143,22 +176,15 @@ def load_previous_week_plan_context(
     Returns:
         An explicitly planned-only summary; empty when no preceding plan exists.
     """
-    preceding_monday = week_start - timedelta(days=7)
-    plan = session.exec(
-        select(TrainingPlan).where(
-            TrainingPlan.phase_id == phase_id,
-            TrainingPlan.week_start == preceding_monday,
-        )
-    ).first()
-    if plan is None:
+    previous_week = load_previous_week_plan(session=session, phase_id=phase_id, week_start=week_start)
+    if previous_week.plan is None:
         return ""
-    context = format_previous_week_plan(plan)
+    context = previous_week.planned_context
     if adherence_evidence is None:
         return context
-    delivery = session.exec(select(WorkoutDelivery).where(WorkoutDelivery.training_plan_id == plan.id)).first()
     adherence = build_adherence_summary(
-        plan=plan,
-        delivery=delivery,
+        plan=previous_week.plan,
+        delivery=previous_week.delivery,
         activities=adherence_evidence.activities,
         activity_coverage=adherence_evidence.activity_coverage,
         as_of=adherence_evidence.as_of,
