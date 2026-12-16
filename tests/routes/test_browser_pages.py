@@ -21,6 +21,7 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from app import db
 from app import profile as profile_module
 from app.config import LanguageModel, get_settings
+from app.intervals.models import AnalysisResult
 from app.main import app
 from app.models.plan import TrainingPhase, TrainingPlan
 from app.models.user import User
@@ -289,7 +290,7 @@ def test_manual_json_file_populates_response_field(
     monkeypatch.setattr(
         orchestrator,
         "_get_analysis",
-        lambda *_args, **_kwargs: SimpleNamespace(provider_results={}, daily_records=[]),
+        lambda *_args, **_kwargs: AnalysisResult(),
     )
     monkeypatch.setattr(orchestrator, "load_week_commitments", lambda *_args, **_kwargs: "No upcoming events")
     with sync_playwright() as playwright:
