@@ -114,3 +114,49 @@ def test_parse_activity_preserves_source_power_zone_boundaries() -> None:
 
     # THEN its configured boundaries remain available to aligned analysis
     assert parsed[0].power_zones == [55, 75, 90, 105, 120, 150]
+
+
+def test_parse_activity_preserves_paired_event_id() -> None:
+    """Keep Intervals.icu event links on parsed activities."""
+    # GIVEN activities with numeric and string paired event IDs
+    records = [
+        {
+            "start_date_local": "2026-04-20T08:00:00",
+            "moving_time": 3600,
+            "type": "Ride",
+            "paired_event_id": 123,
+        },
+        {
+            "start_date_local": "2026-04-21T08:00:00",
+            "moving_time": 3600,
+            "type": "Ride",
+            "paired_event_id": "456",
+        },
+    ]
+
+    # WHEN parsing the activities
+    parsed = parse_activities(records)
+
+    # THEN event identifiers are normalized to strings and retained
+    assert [activity.paired_event_id for activity in parsed] == ["123", "456"]
+
+
+def test_parse_activity_rejects_malformed_paired_event_id() -> None:
+    """Treat malformed paired event IDs as absent without rejecting activities."""
+    # GIVEN event IDs with unsupported types or blank content
+    records = [
+        {
+            "start_date_local": f"2026-04-{20 + index:02d}T08:00:00",
+            "moving_time": 3600,
+            "type": "Ride",
+            "paired_event_id": value,
+        }
+        for index, value in enumerate((True, 123.0, "   ", [], {}))
+    ]
+
+    # WHEN parsing the activities
+    parsed = parse_activities(records)
+
+    # THEN each activity remains valid but its malformed event link is absent
+    assert len(parsed) == len(records)
+    assert [activity.paired_event_id for activity in parsed] == [None] * len(records)

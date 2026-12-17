@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from app.config import LanguageModel, Settings, get_settings
 from app.db import engine
 from app.intervals.client import IntervalsClient
-from app.intervals.models import AnalysisResult
+from app.intervals.models import AnalysisResult, SourceCoverage
 from app.models.plan import TrainingPlan
 from app.planning.llm import LLMRole, generate_plan
 from app.planning.providers.registry import registry
@@ -26,9 +26,15 @@ from app.services.long_term_planner import (
     get_current_long_term_plan_artifact,
     get_or_create_active_phase,
 )
+from app.services.planner.adherence import build_adherence_summary
 from app.services.planner.analysis import get_analysis
 from app.services.planner.calendar import load_week_commitments
-from app.services.planner.continuity import load_previous_week_plan_context
+from app.services.planner.continuity import (
+    AdherenceEvidenceInput,
+    PreviousWeekContext,
+    load_previous_week_plan,
+    load_previous_week_plan_context,
+)
 from app.services.planner.manual import parse_manual_response
 from app.services.planner.persistence import save_and_stage_weekly_plan
 from app.services.planner.preferences import preferred_model
@@ -80,6 +86,11 @@ def _source_coverage_context(analysis: object) -> str:
     return analysis.source_coverage_context()
 
 
+def _activity_source_coverage(analysis: AnalysisResult) -> SourceCoverage | None:
+    """Return the activity fetch coverage, when present."""
+    return next((row for row in analysis.source_coverage if row.source == "Activities"), None)
+
+
 def _make_intervals_client(settings: Settings) -> IntervalsClient:
     """Build the same Intervals client for generation and revision.
 
@@ -97,7 +108,12 @@ def _make_intervals_client(settings: Settings) -> IntervalsClient:
 
 
 async def _fresh_revision_context(
-    *, settings: Settings, phase: TrainingPhase, artifact: LongTermPlanArtifact | None, week_start: date
+    *,
+    settings: Settings,
+    phase: TrainingPhase,
+    artifact: LongTermPlanArtifact | None,
+    week_start: date,
+    previous_week: PreviousWeekContext | None = None,
 ) -> str:
     """Refresh only concise completed-training, recovery and calendar context.
 
@@ -106,14 +122,14 @@ async def _fresh_revision_context(
     """
     client = _make_intervals_client(settings)
     analysis = await run_in_threadpool(_get_analysis, client, settings.ANALYSIS_DAYS)
+    today = datetime.now(UTC).date()
     coach = build_coach_context(
         daily_records=analysis.daily_records,
         phase=phase,
         artifact=artifact,
         week_start=week_start,
-        as_of=datetime.now(UTC).date(),
+        as_of=today,
     )
-    today = datetime.now(UTC).date()
     cutoff = (today - timedelta(days=7)).isoformat()
     rows = "\n".join(
         f"- {row.date}: {row.activity_type}, {row.load_label()}" for row in coach.daily_ledger if row.date > cutoff
@@ -122,6 +138,14 @@ async def _fresh_revision_context(
     intensity = cycling_intensity_evidence(analysis.daily_records, as_of=today)
     provider_results = getattr(analysis, "provider_results", None)
     specialist = await registry.get_specialist_context(provider_results) if isinstance(provider_results, dict) else ""
+    activity_coverage = _activity_source_coverage(analysis)
+    adherence = build_adherence_summary(
+        plan=previous_week.plan if previous_week is not None else None,
+        delivery=previous_week.delivery if previous_week is not None else None,
+        activities=analysis.activity_records,
+        activity_coverage=activity_coverage,
+        as_of=today,
+    ).render()
     return "\n\n".join(
         filter(
             None,
@@ -130,6 +154,7 @@ async def _fresh_revision_context(
                 _source_coverage_context(analysis),
                 specialist,
                 intensity,
+                adherence,
                 f"Last recorded 7 days:\n{rows or '- No completed activity records.'}",
                 calendar,
             ),
@@ -201,7 +226,8 @@ async def update_training_plan(  # ruff: ignore[too-many-parameters]
             phase_start=phase.start_date,
         )
         artifact = get_current_long_term_plan_artifact(session, phase_id=phase.id)
-        preceding_plan = load_previous_week_plan_context(session=session, phase_id=phase.id, week_start=monday)
+        previous_week = load_previous_week_plan(session=session, phase_id=phase.id, week_start=monday)
+        preceding_plan = previous_week.planned_context
 
     # Release the database session before slow Intervals.icu and model calls.
     _report(progress, "Refreshing training, recovery and scheduled activities")
@@ -211,6 +237,7 @@ async def update_training_plan(  # ruff: ignore[too-many-parameters]
             phase=phase,
             artifact=artifact,
             week_start=monday,
+            previous_week=previous_week,
         )
     except requests.RequestException, ValueError:
         # Keep revising saved plans if Intervals.icu is temporarily unavailable.
@@ -329,7 +356,14 @@ async def generate_weekly_plan(  # ruff: ignore[too-many-parameters]
                         (
                             coach_context.render(),
                             load_previous_week_plan_context(
-                                session=db_session, phase_id=phase.id, week_start=week_start
+                                session=db_session,
+                                phase_id=phase.id,
+                                week_start=week_start,
+                                adherence_evidence=AdherenceEvidenceInput(
+                                    activities=analysis.activity_records,
+                                    activity_coverage=_activity_source_coverage(analysis),
+                                    as_of=datetime.now(UTC).date(),
+                                ),
                             ),
                         ),
                     )

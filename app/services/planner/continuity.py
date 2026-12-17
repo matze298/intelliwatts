@@ -2,20 +2,44 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 from sqlmodel import Session, select
 
-from app.models.plan import TrainingPlan
+from app.models.plan import TrainingPlan, WorkoutDelivery
+from app.services.planner.adherence import build_adherence_summary
 from app.services.workout_delivery import _workout_calendar_date
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from uuid import UUID
+
+    from app.intervals.models import SourceCoverage
+    from app.intervals.parser.activity import ParsedActivity
 
 MAX_PLANNED_WORKOUTS = 12
 MAX_PLAN_NARRATIVE_CHARS = 3200
 MAX_WORKOUT_DESCRIPTION_CHARS = 200
+
+
+@dataclass(frozen=True)
+class AdherenceEvidenceInput:
+    """Fresh activity facts for extending saved-plan context."""
+
+    activities: Sequence[ParsedActivity]
+    activity_coverage: SourceCoverage | None
+    as_of: date
+
+
+@dataclass(frozen=True)
+class PreviousWeekContext:
+    """Saved prior plan, its delivery receipt and planned-only prompt text."""
+
+    plan: TrainingPlan | None
+    delivery: WorkoutDelivery | None
+    planned_context: str
 
 
 def _one_line(value: object, max_chars: int) -> str:
@@ -80,7 +104,7 @@ def format_previous_week_plan(plan: TrainingPlan) -> str:
     ]
     if plan.workout_data:
         lines.append("Structured cycling prescriptions (every item is PLANNED, not performed):")
-        for workout in plan.workout_data[:MAX_PLANNED_WORKOUTS]:
+        for index, workout in enumerate(plan.workout_data[:MAX_PLANNED_WORKOUTS], start=1):
             if not isinstance(workout, dict):
                 continue
             try:
@@ -90,7 +114,7 @@ def format_previous_week_plan(plan: TrainingPlan) -> str:
             name = _one_line(workout.get("workout_name"), 100) or "Unnamed workout"
             description = _one_line(workout.get("description"), MAX_WORKOUT_DESCRIPTION_CHARS)
             segments = _segment_outline(workout)
-            line = f"- [PLANNED] {planned_date}: {name}"
+            line = f"- [PLANNED] {planned_date}: {name} (Workout {index})"
             if description:
                 line += f" — {description}"
             if segments:
@@ -116,11 +140,16 @@ def format_previous_week_plan(plan: TrainingPlan) -> str:
     return "\n".join(lines)
 
 
-def load_previous_week_plan_context(*, session: Session, phase_id: UUID, week_start: date) -> str:
-    """Read the adjacent preceding week of the same training phase, if saved.
+def load_previous_week_plan(
+    *,
+    session: Session,
+    phase_id: UUID,
+    week_start: date,
+) -> PreviousWeekContext:
+    """Load the adjacent preceding plan and its delivery receipt, if present.
 
     Returns:
-        An explicitly planned-only summary; empty when no preceding plan exists.
+        The saved plan, receipt, and planned-only prompt text; empty when absent.
     """
     preceding_monday = week_start - timedelta(days=7)
     plan = session.exec(
@@ -129,4 +158,35 @@ def load_previous_week_plan_context(*, session: Session, phase_id: UUID, week_st
             TrainingPlan.week_start == preceding_monday,
         )
     ).first()
-    return format_previous_week_plan(plan) if plan is not None else ""
+    if plan is None:
+        return PreviousWeekContext(None, None, "")
+    delivery = session.exec(select(WorkoutDelivery).where(WorkoutDelivery.training_plan_id == plan.id)).first()
+    return PreviousWeekContext(plan, delivery, format_previous_week_plan(plan))
+
+
+def load_previous_week_plan_context(
+    *,
+    session: Session,
+    phase_id: UUID,
+    week_start: date,
+    adherence_evidence: AdherenceEvidenceInput | None = None,
+) -> str:
+    """Read the adjacent preceding week of the same training phase, if saved.
+
+    Returns:
+        An explicitly planned-only summary; empty when no preceding plan exists.
+    """
+    previous_week = load_previous_week_plan(session=session, phase_id=phase_id, week_start=week_start)
+    if previous_week.plan is None:
+        return ""
+    context = previous_week.planned_context
+    if adherence_evidence is None:
+        return context
+    adherence = build_adherence_summary(
+        plan=previous_week.plan,
+        delivery=previous_week.delivery,
+        activities=adherence_evidence.activities,
+        activity_coverage=adherence_evidence.activity_coverage,
+        as_of=adherence_evidence.as_of,
+    ).render()
+    return "\n\n".join(filter(None, (context, adherence)))

@@ -33,6 +33,7 @@ class ParsedActivity:
     power_zone_times: list[dict[str, int]] | None
     ftp: float | None = None
     activity_id: str | None = None
+    paired_event_id: str | None = None
     power_zones: list[float] | None = None
 
 
@@ -84,6 +85,7 @@ def parse_activity(a: dict[str, Any]) -> ParsedActivity | None:
         power_zone_times=cast("list[dict[str, int]] | None", power_zone_times),
         ftp=_number(a.get("icu_ftp")),
         activity_id=_activity_id(a.get("id")),
+        paired_event_id=_paired_event_id(a.get("paired_event_id")),
         power_zones=cast("list[float] | None", power_zones),
     )
 
@@ -111,6 +113,19 @@ def _activity_id(value: object) -> str | None:
     """
     if isinstance(value, str) and value.strip():
         return value
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value)
+    return None
+
+
+def _paired_event_id(value: object) -> str | None:
+    """Normalize an Intervals.icu event ID linked to an activity.
+
+    Returns:
+        A nonblank string identifier, or None for malformed values.
+    """
+    if isinstance(value, str) and value.strip():
+        return value.strip()
     if isinstance(value, int) and not isinstance(value, bool):
         return str(value)
     return None

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
 
@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
     import polars as pl
 
+    from app.intervals.parser.activity import ParsedActivity
     from app.planning.providers.interfaces import DashboardWidget
 
 
@@ -124,6 +125,7 @@ class AnalysisResult:
     widgets: list[DashboardWidget] = field(default_factory=list)
     daily_records: list[dict[str, Any]] = field(default_factory=list)
     source_coverage: list[SourceCoverage] = field(default_factory=list)
+    activity_records: list[ParsedActivity] = field(default_factory=list, repr=False)
 
     def source_coverage_context(self) -> str:
         """Return source fetch-window and rejection counts for prompts."""
@@ -139,7 +141,9 @@ class AnalysisResult:
         Returns:
             The analysis result as a serializable dictionary.
         """
-        return asdict(self)
+        serialized = asdict(replace(self, activity_records=[]))
+        del serialized["activity_records"]
+        return serialized
 
 
 @dataclass(frozen=True)
