@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Self
 
@@ -141,8 +141,8 @@ class AnalysisResult:
         Returns:
             The analysis result as a serializable dictionary.
         """
-        serialized = asdict(self)
-        serialized.pop("activity_records", None)
+        serialized = asdict(replace(self, activity_records=[]))
+        del serialized["activity_records"]
         return serialized
 
 
