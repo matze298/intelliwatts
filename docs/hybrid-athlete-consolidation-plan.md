@@ -113,7 +113,7 @@ Only outstanding work belongs here. Phase numbers are stable for existing refere
 
 | Phase | Status / priority | Remaining deliverable | Acceptance gate |
 | --- | --- | --- | --- |
-| **1 — Safety and strength persistence** | **In review / blocked** | Review [draft PR #158](https://github.com/matze298/intelliwatts/pull/158) (minimal strength schema and privacy headers); independently encrypted Neon logical backup, retrieval and actual isolated restore; production-like test-branch Alembic upgrade; remaining session/secrets review | Actual backup restore and test migration succeed **before merging/deploying** the schema; startup runs migrations. Synthetic CI is not restoration evidence. |
+| **1 — Safety and strength persistence** | **In review / blocked** | Review [PR #158](https://github.com/matze298/intelliwatts/pull/158) ([strength foundation](hybrid-athlete-step-1-foundation.md)); independently encrypted Neon logical backup, retrieval and actual isolated restore; production-like test-branch Alembic upgrade; remaining session/secrets review | Actual backup restore and test migration succeed **before merging/deploying** the schema; startup runs migrations. Synthetic CI is not restoration evidence. |
 | **2 — Native strength logging** | **Planned** | Verified independently recoverable full Sheets export and private Git history before their respective imports; exercise library, versioned templates, mobile-friendly logger, idempotent complete history and active blueprint import | Reconcile IDs/joins/statuses/sets/versions/unknowns; verify edits/readback, final source delta and exactly one writer after approval. |
 | **3 — Shared context providers and API** | **Open / high priority** | Remaining cycling-context gaps below; add native strength reads and task-specific context composition; expose authenticated read-only scopes and bounded `get_everything` | Manual and API generation share evidence; custom questions select scopes/periods; outages, freshness, permissions and oversized requests are handled. |
 | **4 — Joint week planning** | **Open / high priority** | Actual-versus-planned session analysis and upcoming commitments below; coordinate cycling, strength and other sports; add minimal planned strength entries only when necessary | Week N+1 considers earlier intentions and actual execution, resolves conflicts without confusing sports' budgets, explains trade-offs, and requires approval before publishing. |
@@ -141,7 +141,7 @@ These are refinements of the phases above, not separate projects. Cycling improv
 
 **Step 0 complete:** The structural source inventory and authority map are complete. Private source exports, production database restoration, and provider coverage checks remain gates for the migrations or retirements they affect. Completion of the inventory does not imply that those operational safeguards have been performed.
 
-**Phase 1 operations:** The detailed recovery procedure is in [draft PR #158](https://github.com/matze298/intelliwatts/pull/158). Do not interpret documented commands as verified recovery.
+**Phase 1 operations:** Follow the [private operator runbook](hybrid-athlete-step-1-operator-runbook.md) for Neon backup/restore and migration checks. Documented commands are procedures, not evidence that recovery has been tested.
 
 ## 4. Deferred and optional features
 
@@ -172,6 +172,8 @@ These are not delivery gates. Promote an item into the active roadmap only when 
 ### Proportional security for a single-owner application
 
 **Scope:** This system is primarily for **one person**. There is no need for user registration, multiple roles, consent-management workflows, organizational compliance machinery or a custom identity platform just because health-related data is involved. The owner decides what to record and sends to LLM services. Security still matters because it protects a real personal training history, API tokens and private notes.
+
+**Current access:** IntelliWatts uses a master password, signed session cookie (12-hour expiry), rate limiting and origin checking; [PR #158](https://github.com/matze298/intelliwatts/pull/158) proposes privacy-related HTTP response headers. Current public hosting exposes the sign-in page on the internet; that is a larger attack surface than a genuine private network. Nothing here claims a live security assessment.
 
 **Security requirements, in order of value:**
 
