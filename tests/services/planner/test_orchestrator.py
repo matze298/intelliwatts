@@ -140,6 +140,7 @@ async def test_generate_weekly_plan(  # ruff: ignore[too-many-parameters, too-ma
     mock_analysis.daily_records = []
     with (
         patch("app.services.planner.orchestrator.Session"),
+        patch("app.services.planner.orchestrator._historical_prompt_evidence", return_value="Historical evidence"),
         patch("app.services.planner.orchestrator.load_previous_week_plan_context", return_value=""),
         patch("app.services.planner.orchestrator._get_analysis", return_value=mock_analysis),
     ):
@@ -161,7 +162,7 @@ async def test_generate_weekly_plan(  # ruff: ignore[too-many-parameters, too-ma
     mock_user_prompt.assert_called_once_with(
         constraints="- Max Cycling Hours: 10.0\n- Max Cycling Sessions: 5\n- Non-cycling sports do not consume this cycling budget; use them only for recovery and scheduling.\n- Available cycling days: Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday (only schedule NEW workouts on these days).\n- Primary Goal: Peak for hill climb",
         weekly_brief="Weekly Brief:\n- Goal: Peak for hill climb\n- Current Block: Build",
-        coach_context="Coach Context:\n- 42-day weekly summaries",
+        coach_context="Coach Context:\n- 42-day weekly summaries\n\nHistorical evidence",
         specialist_context=(
             "FTP Trajectory:\n- Starting FTP: 250.0W\n\n"
             "Cycling intensity evidence (recorded sessions only; source zone indices, boundaries unverified against "
@@ -424,7 +425,14 @@ async def test_update_training_plan_fallback_uses_selected_week(session: Session
         result = await update_training_plan(user, "make it easier", week_start=selected_week)
 
     # THEN the fallback generation preserves the selected week
-    mock_generate_weekly_plan.assert_awaited_once_with(user, ANY, week_start=selected_week)
+    mock_generate_weekly_plan.assert_awaited_once_with(
+        user,
+        ANY,
+        week_start=selected_week,
+        progress=None,
+        context_depth=orchestrator.ContextDepth.STANDARD,
+        clarification="",
+    )
     assert result["week_start"] == selected_week
     assert phase.user_id == user.id
 
@@ -459,6 +467,7 @@ async def test_fresh_revision_context_uses_latest_completed_activity_and_calenda
     with (
         patch("app.services.planner.orchestrator._make_intervals_client", return_value=client),
         patch("app.services.planner.orchestrator._get_analysis", return_value=analysis),
+        patch("app.services.planner.orchestrator._historical_prompt_evidence", return_value=""),
         patch("app.services.planner.orchestrator.datetime") as mock_datetime,
         patch(
             "app.services.planner.orchestrator.load_week_commitments",
@@ -471,6 +480,9 @@ async def test_fresh_revision_context_uses_latest_completed_activity_and_calenda
             phase=phase,
             artifact=None,
             week_start=date(2026, 11, 9),
+            options=orchestrator.RevisionContextOptions(
+                previous_week=orchestrator.PreviousWeekContext(plan=None, delivery=None, planned_context="")
+            ),
         )
 
     assert "Recent 14d recorded cycling" in context

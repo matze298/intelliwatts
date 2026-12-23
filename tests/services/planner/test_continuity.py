@@ -70,7 +70,7 @@ def _published_delivery(plan: TrainingPlan) -> WorkoutDelivery:
     )
 
 
-def _linked_activity(event_id: str | None) -> ParsedActivity:
+def _linked_activity(event_id: str | None, *, activity_id: str = "ride-123") -> ParsedActivity:
     return ParsedActivity(
         date="2026-11-12",
         duration_h=1.0,
@@ -84,7 +84,7 @@ def _linked_activity(event_id: str | None) -> ParsedActivity:
         elevation_gain=350.0,
         hr_zone_times=None,
         power_zone_times=None,
-        activity_id="ride-123",
+        activity_id=activity_id,
         paired_event_id=event_id,
     )
 
@@ -370,38 +370,8 @@ def test_load_prescriptions_matches_only_stable_published_event_ids() -> None:
         MagicMock(all=MagicMock(return_value=[plan])),
         MagicMock(all=MagicMock(return_value=[delivery])),
     ]
-    matched = ParsedActivity(
-        "2026-11-11",
-        1,
-        None,
-        None,
-        "Ride",
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        activity_id="matched",
-        paired_event_id="88",
-    )
-    same_day = ParsedActivity(
-        "2026-11-11",
-        1,
-        None,
-        None,
-        "Ride",
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        activity_id="unmatched",
-        paired_event_id="89",
-    )
+    matched = _linked_activity("88", activity_id="matched")
+    same_day = _linked_activity("89", activity_id="unmatched")
 
     prescriptions = load_prescriptions(session, phase_id=phase_id, activities=[matched, same_day])
 

@@ -160,16 +160,20 @@ def _parse_weekly_limits(raw_hours: object, raw_sessions: object) -> tuple[float
 
 
 def _context_depth(form: FormData | QueryParams) -> ContextDepth:
-    """Read the planning context selector, defaulting to standard.
+    """Read the planning context selector, defaulting when omitted.
 
     Returns:
         The selected context depth.
+
+    Raises:
+        ValueError: If the submitted value is not a supported depth.
     """
     raw_depth = form.get("context_depth", ContextDepth.STANDARD.value)
     try:
         return ContextDepth(str(raw_depth))
-    except ValueError:
-        return ContextDepth.STANDARD
+    except ValueError as exc:
+        msg = "Choose Compact, Standard, or Extended training history detail."
+        raise ValueError(msg) from exc
 
 
 def _week_options_for_phase(session: Session, phase: TrainingPhase | None) -> list[LongTermWeekOption]:
@@ -548,6 +552,11 @@ async def _render_manual_plan_page(
         selection = _resolve_week_selection(session, user, raw_week_start)
     controls = _manual_plan_controls(data, user)
     error = error or (str(selection.error) if selection.error else None) or controls.error
+    try:
+        context_depth = _context_depth(data)
+    except ValueError as exc:
+        context_depth = ContextDepth.STANDARD
+        error = f"{error} {exc}" if error else str(exc)
     prompt_text = ""
     if error is None:
         effective_user = user.model_copy(
@@ -565,7 +574,7 @@ async def _render_manual_plan_page(
                 feedback=feedback,
                 settings=settings,
                 week_start=selection.selected_week_start,
-                context_depth=_context_depth(data),
+                context_depth=context_depth,
                 clarification=(
                     f"Coach asked: {data.get('clarification_question')} Athlete answered: {feedback}"
                     if data.get("clarification_question")
@@ -580,7 +589,7 @@ async def _render_manual_plan_page(
                 weekly_hours=controls.weekly_hours,
                 weekly_sessions=controls.weekly_sessions,
                 week_start=selection.selected_week_start,
-                context_depth=_context_depth(data),
+                context_depth=context_depth,
                 clarification=str(data.get("clarification", "")),
                 prompt_only=True,
             )
@@ -603,6 +612,7 @@ async def _render_manual_plan_page(
             "response_text": response_text,
             "mode": mode,
             "feedback": feedback,
+            "context_depth": context_depth.value,
             "error": error,
         },
         status_code=status.HTTP_400_BAD_REQUEST if error else status.HTTP_200_OK,
@@ -679,13 +689,14 @@ async def import_manual_plan(
         }
     )
     try:
+        context_depth = _context_depth(data)
         if mode == "update":
             result = await update_training_plan(
                 user=effective_user,
                 feedback=str(data.get("feedback", "")),
                 settings=settings,
                 week_start=selection.selected_week_start,
-                context_depth=_context_depth(data),
+                context_depth=context_depth,
                 clarification=(
                     f"Coach asked: {data.get('clarification_question')} Athlete answered: {data.get('feedback')}"
                     if data.get("clarification_question")
@@ -700,7 +711,7 @@ async def import_manual_plan(
                 weekly_hours=controls.weekly_hours,
                 weekly_sessions=controls.weekly_sessions,
                 week_start=selection.selected_week_start,
-                context_depth=_context_depth(data),
+                context_depth=context_depth,
                 clarification=str(data.get("clarification", "")),
                 manual_response=response_text,
             )
@@ -723,7 +734,7 @@ async def import_manual_plan(
             if selection.selected_week_start
             else raw_week_start,
             coach_question=str(result["question"]),
-            context_depth=_context_depth(data),
+            context_depth=context_depth,
         )
 
     # Match automatic generation: the selected limits become defaults for
@@ -774,11 +785,13 @@ async def generate(  # ruff: ignore[too-many-locals, complex-structure]
         input_data.get("max_hours"), input_data.get("max_sessions")
     )
     selected_days = user.available_cycling_days
-    if "available_days_present" in input_data:
-        try:
+    try:
+        context_depth = _context_depth(input_data)
+        if "available_days_present" in input_data:
             selected_days = normalize_available_days([str(day) for day in input_data.getlist("available_days")])
-        except ValueError as exc:
-            limit_error = str(exc)
+    except ValueError as exc:
+        context_depth = ContextDepth.STANDARD
+        limit_error = f"{limit_error} {exc}" if limit_error else str(exc)
     if limit_error:
         loaded = load_user_plan(user)
         return _render_plan_page(
@@ -796,6 +809,7 @@ async def generate(  # ruff: ignore[too-many-locals, complex-structure]
             selected_week_start=raw_week_start,
             error=limit_error,
             selected_model=selected_model,
+            context_depth=context_depth,
         )
 
     if weekly_hours is not None or weekly_sessions is not None or raw_model or "available_days_present" in input_data:
@@ -842,7 +856,7 @@ async def generate(  # ruff: ignore[too-many-locals, complex-structure]
         weekly_hours=weekly_hours,
         weekly_sessions=weekly_sessions,
         week_start=week_selection.selected_week_start,
-        context_depth=_context_depth(input_data),
+        context_depth=context_depth,
         clarification=str(input_data.get("clarification", "")),
         **({"progress": request.state.planner_progress} if hasattr(request.state, "planner_progress") else {}),
     )
@@ -869,7 +883,7 @@ async def generate(  # ruff: ignore[too-many-locals, complex-structure]
         selected_week_start=result["week_start"].isoformat(),
         selected_model=selected_model,
         coach_question=result.get("question"),
-        context_depth=_context_depth(input_data),
+        context_depth=context_depth,
     )
 
 
@@ -906,11 +920,13 @@ async def update(  # ruff: ignore[too-many-locals, too-many-branches, complex-st
         input_data.get("max_hours"), input_data.get("max_sessions")
     )
     selected_days = user.available_cycling_days
-    if "available_days_present" in input_data:
-        try:
+    try:
+        context_depth = _context_depth(input_data)
+        if "available_days_present" in input_data:
             selected_days = normalize_available_days([str(day) for day in input_data.getlist("available_days")])
-        except ValueError as exc:
-            controls_error = str(exc)
+    except ValueError as exc:
+        context_depth = ContextDepth.STANDARD
+        controls_error = f"{controls_error} {exc}" if controls_error else str(exc)
     if controls_error:
         loaded = load_user_plan(user)
         return _render_plan_page(
@@ -924,6 +940,7 @@ async def update(  # ruff: ignore[too-many-locals, too-many-branches, complex-st
             prompt=loaded.prompt,
             selected_week_start=raw_week_start,
             error=controls_error,
+            context_depth=context_depth,
         )
 
     if raw_model or "available_days_present" in input_data or weekly_hours is not None or weekly_sessions is not None:
@@ -938,7 +955,6 @@ async def update(  # ruff: ignore[too-many-locals, too-many-branches, complex-st
                     db_user.weekly_hours = weekly_hours
                 if weekly_sessions is not None:
                     db_user.weekly_sessions = weekly_sessions
-                session.add(db_user)
                 session.commit()
                 session.refresh(db_user)
                 user = db_user
@@ -967,7 +983,7 @@ async def update(  # ruff: ignore[too-many-locals, too-many-branches, complex-st
         feedback=feedback,
         settings=settings,
         week_start=week_start,
-        context_depth=_context_depth(input_data),
+        context_depth=context_depth,
         clarification=(
             f"Coach asked: {input_data.get('clarification_question')} Athlete answered: {feedback}"
             if input_data.get("clarification_question")
@@ -998,7 +1014,7 @@ async def update(  # ruff: ignore[too-many-locals, too-many-branches, complex-st
         week_options=week_options,
         selected_week_start=result["week_start"].isoformat(),
         coach_question=result.get("question"),
-        context_depth=_context_depth(input_data),
+        context_depth=context_depth,
     )
 
 

@@ -389,62 +389,52 @@ async def generate_weekly_plan(  # ruff: ignore[too-many-parameters]
     with Session(engine) as db_session:
         phase = get_or_create_active_phase(db_session, user.id)
         artifact = get_current_long_term_plan_artifact(db_session, phase_id=phase.id)
-        historical_evidence = await _historical_prompt_evidence(client, phase.id, as_of, context_depth)
-        coach_context = build_coach_context(
-            daily_records=analysis.daily_records,
-            phase=phase,
-            artifact=artifact,
+    historical_evidence = await _historical_prompt_evidence(client, phase.id, as_of, context_depth)
+    coach_context = build_coach_context(
+        daily_records=analysis.daily_records,
+        phase=phase,
+        artifact=artifact,
+        week_start=week_start,
+        as_of=as_of,
+    )
+    specialist_text = await registry.get_specialist_context(analysis.provider_results)
+    with Session(engine) as db_session:
+        previous_week_context = load_previous_week_plan_context(
+            session=db_session,
+            phase_id=phase.id,
             week_start=week_start,
-            as_of=datetime.now(UTC).date(),
+            adherence_evidence=AdherenceEvidenceInput(
+                activities=analysis.activity_records,
+                activity_coverage=_activity_source_coverage(analysis),
+                as_of=as_of,
+            ),
         )
-        weekly_brief = derive_weekly_brief(
+    full_summary = build_prompt_summary(
+        PromptSummaryContext(
+            user=user,
             phase=phase,
-            artifact=artifact,
-            analysis_context="",
-            week_start=week_start,
-        )
-        specialist_text = await registry.get_specialist_context(analysis.provider_results)
-        full_summary = build_prompt_summary(
-            PromptSummaryContext(
-                user=user,
+            weekly_hours=weekly_hours,
+            weekly_sessions=weekly_sessions,
+            weekly_brief=derive_weekly_brief(
                 phase=phase,
-                weekly_hours=weekly_hours,
-                weekly_sessions=weekly_sessions,
-                weekly_brief=weekly_brief,
-                coach_text="\n\n".join(
-                    filter(
-                        None,
-                        (
-                            coach_context.render(),
-                            historical_evidence,
-                            load_previous_week_plan_context(
-                                session=db_session,
-                                phase_id=phase.id,
-                                week_start=week_start,
-                                adherence_evidence=AdherenceEvidenceInput(
-                                    activities=analysis.activity_records,
-                                    activity_coverage=_activity_source_coverage(analysis),
-                                    as_of=datetime.now(UTC).date(),
-                                ),
-                            ),
-                        ),
-                    )
-                ),
-                specialist_text=(
-                    "\n\n".join(
-                        filter(
-                            None,
-                            (
-                                specialist_text,
-                                _source_coverage_context(analysis),
-                                cycling_intensity_evidence(analysis.daily_records, as_of=datetime.now(UTC).date()),
-                            ),
-                        )
-                    )
-                ),
-                task_prompt=settings.USER_PROMPT,
-            )
+                artifact=artifact,
+                analysis_context="",
+                week_start=week_start,
+            ),
+            coach_text="\n\n".join(filter(None, (coach_context.render(), historical_evidence, previous_week_context))),
+            specialist_text="\n\n".join(
+                filter(
+                    None,
+                    (
+                        specialist_text,
+                        _source_coverage_context(analysis),
+                        cycling_intensity_evidence(analysis.daily_records, as_of=as_of),
+                    ),
+                )
+            ),
+            task_prompt=settings.USER_PROMPT,
         )
+    )
 
     _report(progress, "Checking upcoming sports and race commitments")
     # Add date rules even when athletes override the default coach prompt.

@@ -72,9 +72,22 @@ def render_history(
     """
     _, _, week_count, month_count = _PROFILE[depth]
     activities = _deduplicate(history.activities)
+    request_range = f"Provider request: {history.requested_from} through {history.requested_through}."
+    if not activities:
+        sections = [
+            f"TRAINING HISTORY ({depth.value}; through {as_of.isoformat()})",
+            request_range,
+            "No activity records were returned; inactivity is unknown.",
+        ]
+        if history.incomplete_ranges:
+            sections.append(
+                "Incomplete provider ranges: "
+                + "; ".join(f"{start} to {end}: {reason}" for start, end, reason in history.incomplete_ranges)
+            )
+        return "\n\n".join(sections)
     sections = [
         f"TRAINING HISTORY ({depth.value}; through {as_of.isoformat()})",
-        f"Provider request: {history.requested_from} through {history.requested_through}. Earlier coverage and unreturned activities are unknown.",
+        f"{request_range} Earlier coverage and unreturned activities are unknown.",
         _annual_summary(activities, as_of),
         _weekly_summary(activities, as_of, week_count),
         "[P1] Recent individual sessions:\n"
@@ -100,13 +113,8 @@ def _annual_summary(activities: list[ParsedActivity], as_of: date) -> str:
             groups.setdefault((activity.date[:4], activity.type), []).append(activity)
     for (year, sport), rows in sorted(groups.items()):
         hours = sum(row.duration_h for row in rows)
-        known_distance = [row.distance_km for row in rows if row.distance_km is not None]
-        distance = (
-            f", {sum(known_distance):.1f} km ({len(known_distance)}/{len(rows)} known)"
-            if known_distance
-            else ", distance unavailable"
-        )
-        lines.append(f"- {year} {sport}: {len(rows)} activities, {hours:.1f} h{distance}")
+        metrics = _activity_totals(rows)
+        lines.append(f"- {year} {sport}: {len(rows)} activities, {hours:.1f} h, {metrics}")
     return "\n".join(lines)
 
 
@@ -123,12 +131,32 @@ def _weekly_summary(activities: list[ParsedActivity], as_of: date, week_count: i
     ]
     for (week, sport), rows in sorted(groups.items(), reverse=True):
         hours = sum(row.duration_h for row in rows)
-        distances = [row.distance_km for row in rows if row.distance_km is not None]
-        loads = [row.training_stress for row in rows if row.training_stress is not None]
-        distance = f", {sum(distances):.1f} km" if distances else ""
-        load = f"{sum(loads):.0f} load ({len(loads)}/{len(rows)} known)" if loads else "load unavailable"
-        lines.append(f"- Week of {week} {sport}: {len(rows)} sessions, {hours:.1f} h{distance}, {load}")
+        metrics = _activity_totals(rows)
+        lines.append(f"- Week of {week} {sport}: {len(rows)} sessions, {hours:.1f} h, {metrics}")
     return "\n".join(lines)
+
+
+def _activity_totals(rows: list[ParsedActivity]) -> str:
+    """Sum available distance, ascent and load while showing metric coverage.
+
+    Returns:
+        A compact summary of each total and its known-record count.
+    """
+    totals = []
+    for label, values, unit in (
+        ("distance", [row.distance_km for row in rows], "km"),
+        ("ascent", [row.elevation_gain for row in rows], "m"),
+        ("load", [row.training_stress for row in rows], ""),
+    ):
+        known = [value for value in values if value is not None]
+        if known:
+            total = sum(known)
+            value = f"{total:.1f}" if unit == "km" else f"{total:.0f}"
+            suffix = f" {unit}" if unit else ""
+            totals.append(f"{label} {value}{suffix} ({len(known)}/{len(rows)} known)")
+        else:
+            totals.append(f"{label} unavailable (0/{len(rows)} known)")
+    return ", ".join(totals)
 
 
 def _monthly_summary(activities: list[ParsedActivity], as_of: date, month_count: int | None) -> str:
@@ -145,7 +173,8 @@ def _monthly_summary(activities: list[ParsedActivity], as_of: date, month_count:
             groups.setdefault((activity.date[:7], activity.type), []).append(activity)
     lines = ["[P3] Monthly totals (available activity records):"]
     for (month, sport), rows in sorted(groups.items(), reverse=True):
-        lines.append(f"- {month} {sport}: {len(rows)} sessions, {sum(row.duration_h for row in rows):.1f} h")
+        metrics = _activity_totals(rows)
+        lines.append(f"- {month} {sport}: {len(rows)} sessions, {sum(row.duration_h for row in rows):.1f} h, {metrics}")
     return "\n".join(lines)
 
 
