@@ -16,6 +16,7 @@ from app.services.planner.continuity import (
     MAX_PLAN_NARRATIVE_CHARS,
     AdherenceEvidenceInput,
     format_previous_week_plan,
+    load_prescriptions,
     load_previous_week_plan_context,
 )
 from app.services.planner.orchestrator import generate_weekly_plan, update_training_plan
@@ -355,3 +356,54 @@ async def test_revision_prompt_reports_adherence_unavailable_on_provider_error(s
     # THEN the revision explicitly states that fresh evidence is unavailable
     latest = result["prompt"][-1]["content"]
     assert "Fresh Intervals.icu context unavailable" in latest
+
+
+def test_load_prescriptions_matches_only_stable_published_event_ids() -> None:
+    """Two same-day activities do not share recipes without matching event IDs."""
+    phase_id = uuid.uuid4()
+    plan = _previous_week_plan(phase_id)
+    delivery = _published_delivery(plan)
+    delivery.published_payload = [{"id": 88, "external_id": f"{plan.id}-0"}]
+    delivery.status = WorkoutDeliveryStatus.PUBLISHED
+    session = MagicMock()
+    session.exec.side_effect = [
+        MagicMock(all=MagicMock(return_value=[plan])),
+        MagicMock(all=MagicMock(return_value=[delivery])),
+    ]
+    matched = ParsedActivity(
+        "2026-11-11",
+        1,
+        None,
+        None,
+        "Ride",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        activity_id="matched",
+        paired_event_id="88",
+    )
+    same_day = ParsedActivity(
+        "2026-11-11",
+        1,
+        None,
+        None,
+        "Ride",
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        activity_id="unmatched",
+        paired_event_id="89",
+    )
+
+    prescriptions = load_prescriptions(session, phase_id=phase_id, activities=[matched, same_day])
+
+    assert set(prescriptions) == {"matched"}
+    assert "Threshold build" in prescriptions["matched"]

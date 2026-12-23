@@ -1,9 +1,12 @@
 """Tests for planner analysis loading helpers."""
 
+from datetime import date
 from unittest.mock import MagicMock, patch
 
+import requests
+
 from app.intervals.models import AnalysisFetchWindow
-from app.services.planner.analysis import get_analysis
+from app.services.planner.analysis import get_analysis, load_history
 
 
 @patch("app.services.planner.analysis.compute_analysis")
@@ -79,3 +82,32 @@ def test_get_analysis_honors_custom_minimum_lookback(
     assert (window.requested_through - window.requested_from).days == 60
     client.activities.assert_called_once_with(days=60, as_of=window.requested_through)
     client.wellness.assert_called_once_with(days=60, as_of=window.requested_through)
+
+
+def test_load_history_preserves_activities_across_empty_years() -> None:
+    """Historical activity loading keeps records on either side of an empty year."""
+    # GIVEN: Valid activity summaries in 2023 and 2025, with no 2024 activities.
+    client = MagicMock()
+    client.activities.return_value = [
+        {"id": "old", "start_date_local": "2023-06-01T10:00:00", "moving_time": 3600, "type": "Ride"},
+        {"id": "new", "start_date_local": "2025-06-01T10:00:00", "moving_time": 3600, "type": "Ride"},
+    ]
+
+    # WHEN: Loading the available history through 2025.
+    history = load_history(client, as_of=date(2025, 12, 31))
+
+    # THEN: Both years remain represented and coverage records the request.
+    assert [activity.date[:4] for activity in history.activities] == ["2023", "2025"]
+    assert history.requested_from == date(1970, 1, 1)
+    assert history.requested_through == date(2025, 12, 31)
+
+
+def test_load_history_marks_failed_provider_range_incomplete() -> None:
+    """A failed wide history request is represented as unavailable coverage."""
+    client = MagicMock()
+    client.activities.side_effect = requests.Timeout("history timed out")
+
+    history = load_history(client, as_of=date(2025, 12, 31))
+
+    assert history.activities == []
+    assert history.incomplete_ranges == ((date(1970, 1, 1), date(2025, 12, 31), "history timed out"),)

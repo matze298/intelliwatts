@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.models.plan import TrainingPlan, WorkoutDelivery
 from app.services.planner.adherence import build_adherence_summary
@@ -190,3 +190,46 @@ def load_previous_week_plan_context(
         as_of=adherence_evidence.as_of,
     ).render()
     return "\n\n".join(filter(None, (context, adherence)))
+
+
+def load_prescriptions(
+    session: Session,
+    *,
+    phase_id: UUID,
+    activities: Sequence[ParsedActivity],
+) -> dict[str, str]:
+    """Match selected performed activities to published saved prescriptions by event ID.
+
+    Returns:
+        Recipes keyed by the matched provider activity ID.
+    """
+    plans = session.exec(select(TrainingPlan).where(TrainingPlan.phase_id == phase_id)).all()
+    plan_by_id = {str(plan.id): plan for plan in plans}
+    if not plan_by_id:
+        return {}
+    deliveries = session.exec(
+        select(WorkoutDelivery).where(col(WorkoutDelivery.training_plan_id).in_([plan.id for plan in plans]))
+    ).all()
+    event_to_plan_workout: dict[str, tuple[TrainingPlan, int]] = {}
+    for delivery in deliveries:
+        if delivery.status.value != "published":
+            continue
+        for result in delivery.published_payload:
+            event_id = result.get("id")
+            external_id = result.get("external_id")
+            if event_id is None or not isinstance(external_id, str):
+                continue
+            plan_id, _, index = external_id.rpartition("-")
+            plan = plan_by_id.get(plan_id)
+            if plan is not None and index.isdigit() and int(index) < len(plan.workout_data):
+                event_to_plan_workout[str(event_id)] = (plan, int(index))
+    prescriptions: dict[str, str] = {}
+    for activity in activities:
+        if activity.activity_id and activity.paired_event_id in event_to_plan_workout:
+            plan, index = event_to_plan_workout[activity.paired_event_id]
+            workout = plan.workout_data[index]
+            prescriptions[activity.activity_id] = (
+                f"{workout.get('workout_name', 'Workout')}: {workout.get('description', '')}; "
+                f"{_segment_outline(workout)}"
+            ).strip(" ;")
+    return prescriptions

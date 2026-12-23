@@ -41,6 +41,7 @@ from app.services.planner import (
     generate_weekly_plan,
     update_training_plan,
 )
+from app.services.planner.history import ContextDepth
 from app.services.planner.manual import format_manual_prompt
 from app.services.planner.preferences import WEEKDAYS, normalize_available_days, preferred_model
 from app.services.workout_delivery import publish_workout_delivery
@@ -158,6 +159,19 @@ def _parse_weekly_limits(raw_hours: object, raw_sessions: object) -> tuple[float
     return weekly_hours, weekly_sessions, None
 
 
+def _context_depth(form: FormData | QueryParams) -> ContextDepth:
+    """Read the planning context selector, defaulting to standard.
+
+    Returns:
+        The selected context depth.
+    """
+    raw_depth = form.get("context_depth", ContextDepth.STANDARD.value)
+    try:
+        return ContextDepth(str(raw_depth))
+    except ValueError:
+        return ContextDepth.STANDARD
+
+
 def _week_options_for_phase(session: Session, phase: TrainingPhase | None) -> list[LongTermWeekOption]:
     """Return selectable upcoming weeks for a phase."""
     if phase is None:
@@ -243,6 +257,8 @@ def _render_plan_page(  # ruff: ignore[too-many-parameters]
     selected_model: LanguageModel | None = None,
     delivery_links: tuple[object, ...] = (),
     publish_notice: str | None = None,
+    coach_question: str | None = None,
+    context_depth: ContextDepth = ContextDepth.STANDARD,
 ) -> HTMLResponse:
     """Render the planner page with shared context.
 
@@ -278,6 +294,8 @@ def _render_plan_page(  # ruff: ignore[too-many-parameters]
             "delivery_last_error": delivery_last_error,
             "delivery_links": delivery_links,
             "publish_notice": publish_notice,
+            "coach_question": coach_question,
+            "context_depth": context_depth.value,
             "summary": summary,
             "prompt": prompt,
             "primary_goal": primary_goal,
@@ -547,6 +565,12 @@ async def _render_manual_plan_page(
                 feedback=feedback,
                 settings=settings,
                 week_start=selection.selected_week_start,
+                context_depth=_context_depth(data),
+                clarification=(
+                    f"Coach asked: {data.get('clarification_question')} Athlete answered: {feedback}"
+                    if data.get("clarification_question")
+                    else str(data.get("clarification", ""))
+                ),
                 prompt_only=True,
             )
         else:
@@ -556,6 +580,8 @@ async def _render_manual_plan_page(
                 weekly_hours=controls.weekly_hours,
                 weekly_sessions=controls.weekly_sessions,
                 week_start=selection.selected_week_start,
+                context_depth=_context_depth(data),
+                clarification=str(data.get("clarification", "")),
                 prompt_only=True,
             )
         prompt_text = format_manual_prompt(prepared["prompt"])
@@ -659,6 +685,12 @@ async def import_manual_plan(
                 feedback=str(data.get("feedback", "")),
                 settings=settings,
                 week_start=selection.selected_week_start,
+                context_depth=_context_depth(data),
+                clarification=(
+                    f"Coach asked: {data.get('clarification_question')} Athlete answered: {data.get('feedback')}"
+                    if data.get("clarification_question")
+                    else str(data.get("clarification", ""))
+                ),
                 manual_response=response_text,
             )
         else:
@@ -668,10 +700,31 @@ async def import_manual_plan(
                 weekly_hours=controls.weekly_hours,
                 weekly_sessions=controls.weekly_sessions,
                 week_start=selection.selected_week_start,
+                context_depth=_context_depth(data),
+                clarification=str(data.get("clarification", "")),
                 manual_response=response_text,
             )
     except ValueError as exc:
         return await _render_manual_plan_page(request, user, settings, data, error=str(exc))
+
+    if result.get("question"):
+        loaded = load_user_plan(user, week_start=selection.selected_week_start)
+        return _render_plan_page(
+            request,
+            user=user,
+            plan_html=render_markdown(str(result["question"])),
+            long_term_summary_html=loaded.long_term_summary_html,
+            delivery_status=loaded.delivery_status,
+            delivery_last_error=loaded.delivery_last_error,
+            summary=None,
+            prompt=result.get("prompt"),
+            week_options=selection.week_options,
+            selected_week_start=selection.selected_week_start.isoformat()
+            if selection.selected_week_start
+            else raw_week_start,
+            coach_question=str(result["question"]),
+            context_depth=_context_depth(data),
+        )
 
     # Match automatic generation: the selected limits become defaults for
     # future revisions of the imported plan.
@@ -789,6 +842,8 @@ async def generate(  # ruff: ignore[too-many-locals, complex-structure]
         weekly_hours=weekly_hours,
         weekly_sessions=weekly_sessions,
         week_start=week_selection.selected_week_start,
+        context_depth=_context_depth(input_data),
+        clarification=str(input_data.get("clarification", "")),
         **({"progress": request.state.planner_progress} if hasattr(request.state, "planner_progress") else {}),
     )
 
@@ -813,6 +868,8 @@ async def generate(  # ruff: ignore[too-many-locals, complex-structure]
         week_options=week_selection.week_options,
         selected_week_start=result["week_start"].isoformat(),
         selected_model=selected_model,
+        coach_question=result.get("question"),
+        context_depth=_context_depth(input_data),
     )
 
 
@@ -910,6 +967,12 @@ async def update(  # ruff: ignore[too-many-locals, too-many-branches, complex-st
         feedback=feedback,
         settings=settings,
         week_start=week_start,
+        context_depth=_context_depth(input_data),
+        clarification=(
+            f"Coach asked: {input_data.get('clarification_question')} Athlete answered: {feedback}"
+            if input_data.get("clarification_question")
+            else str(input_data.get("clarification", ""))
+        ),
         **({"progress": request.state.planner_progress} if hasattr(request.state, "planner_progress") else {}),
     )
 
@@ -934,6 +997,8 @@ async def update(  # ruff: ignore[too-many-locals, too-many-branches, complex-st
         target_date=target_date,
         week_options=week_options,
         selected_week_start=result["week_start"].isoformat(),
+        coach_question=result.get("question"),
+        context_depth=_context_depth(input_data),
     )
 
 

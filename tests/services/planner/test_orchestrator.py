@@ -570,10 +570,12 @@ async def test_revision_prompt_uses_fresh_activity_pairing() -> None:
             phase=phase,
             artifact=None,
             week_start=date(2026, 11, 16),
-            previous_week=orchestrator.PreviousWeekContext(
-                plan=previous_plan,
-                delivery=previous_delivery,
-                planned_context="",
+            options=orchestrator.RevisionContextOptions(
+                previous_week=orchestrator.PreviousWeekContext(
+                    plan=previous_plan,
+                    delivery=previous_delivery,
+                    planned_context="",
+                )
             ),
         )
 

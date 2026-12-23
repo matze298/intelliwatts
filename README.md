@@ -258,3 +258,8 @@ The **[unified athlete coaching roadmap](docs/hybrid-athlete-consolidation-plan.
 ## Scope
 
 IntelliWatts is a personal training-planning application, not a medical monitoring service. Its metrics and model-generated plans are training aids; they should be interpreted alongside the athlete's own experience and available data.
+
+
+### Training context depth
+
+Weekly planning accepts a training-history detail setting: Compact (14 days of activity detail, 5 key sessions, 12 weeks and 12 months), Standard (28 days, 15 sessions, 26 weeks and 36 months), or Extended (42 days, 30 sessions, 52 weeks and all available months). Annual activity totals are included at every depth. The setting is selected for each planning request.

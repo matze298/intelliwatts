@@ -35,6 +35,11 @@ class ParsedActivity:
     activity_id: str | None = None
     paired_event_id: str | None = None
     power_zones: list[float] | None = None
+    rpe: float | None = None
+    athlete_comment: str | None = None
+    intervals: list[dict[str, Any]] | None = None
+    interval_detail_available: bool | None = None
+    pace_zone_times: list[int] | None = None
 
 
 def parse_activity(a: dict[str, Any]) -> ParsedActivity | None:
@@ -87,6 +92,14 @@ def parse_activity(a: dict[str, Any]) -> ParsedActivity | None:
         activity_id=_activity_id(a.get("id")),
         paired_event_id=_paired_event_id(a.get("paired_event_id")),
         power_zones=cast("list[float] | None", power_zones),
+        rpe=_number(a.get("icu_rpe")) or _number(a.get("rpe")),
+        athlete_comment=_optional_text(a.get("athlete_comments")) or _optional_text(a.get("description")),
+        intervals=_intervals(a.get("icu_intervals")),
+        interval_detail_available=isinstance(a.get("icu_intervals"), list),
+        pace_zone_times=cast(
+            "list[int] | None",
+            a.get("icu_pace_zone_times") if _valid_number_list(a.get("icu_pace_zone_times")) else None,
+        ),
     )
 
 
@@ -116,6 +129,22 @@ def _activity_id(value: object) -> str | None:
     if isinstance(value, int) and not isinstance(value, bool):
         return str(value)
     return None
+
+
+def _optional_text(value: object) -> str | None:
+    """Return trimmed source text when available."""
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _intervals(value: object) -> list[dict[str, Any]] | None:
+    """Preserve provider interval summaries without interpreting them.
+
+    Returns:
+        Valid source interval dictionaries, or None when missing.
+    """
+    if not isinstance(value, list):
+        return None
+    return [dict(item) for item in value if isinstance(item, dict)]
 
 
 def _paired_event_id(value: object) -> str | None:

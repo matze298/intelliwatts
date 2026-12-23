@@ -105,6 +105,28 @@ class IntervalsClient:
         r.raise_for_status()
         return self._json_list(r, endpoint="wellness")
 
+    def activity_detail(self, activity_id: str) -> dict[str, Any]:
+        """Fetch one activity with provider interval summaries when available.
+
+        Returns:
+            The activity detail payload.
+
+        Raises:
+            IntervalsResponseError: If the response is not an object.
+        """
+        r = self.session.get(
+            f"{BASE_URL}/activity/{activity_id}",
+            auth=("API_KEY", self.api_key),
+            params={"intervals": "true"},
+            timeout=10,
+        )
+        r.raise_for_status()
+        payload = self._json_payload(r, endpoint="activity detail")
+        if not isinstance(payload, dict):
+            msg = "Intervals.icu activity detail response must be an object"
+            raise IntervalsResponseError(msg)
+        return payload
+
     def calendar_events(self, *, oldest: date, newest: date) -> list[object]:
         """Get existing planned sessions and races in a bounded calendar week.
 
