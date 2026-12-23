@@ -7,7 +7,7 @@ from app.services.planner.analysis import TrainingHistory
 from app.services.planner.history import ContextDepth, render_history, render_session, select_sessions
 
 
-def _activity(day: str, activity_id: str, sport: str = "Ride", distance: float = 0.0) -> ParsedActivity:
+def _activity(day: str, activity_id: str, sport: str = "Ride", distance: float | None = None) -> ParsedActivity:
     return ParsedActivity(
         day, 1.0, None, None, sport, None, None, None, distance, None, None, None, activity_id=activity_id
     )
@@ -32,7 +32,6 @@ def test_depth_limits_recent_sessions_and_keeps_annual_history() -> None:
 
     # THEN: Compact chooses recent sessions while lifetime annual totals remain visible.
     assert [activity.activity_id for activity in selected] == ["recent"]
-    assert "2024 Ride" in report
     assert "2024 Ride" in report
 
 
@@ -62,16 +61,19 @@ def test_render_session_keeps_prescription_and_actual_interval_facts() -> None:
 
     report = render_session(activity, prescription="4 x 8 min @ 100% FTP")
 
-    assert "Prescription: 4 x 8 min @ 100% FTP" in report
-    assert "duration 372 s" in report
-    assert "power 231 W" in report
-    assert "HR 171 bpm" in report
-    assert "cadence 79 rpm" in report
-    assert "power zones Z1 1m, Z2 2m" in report
-    assert "HR zones Z1 0m, Z2 2m" in report
-    assert "pace zones Z1 1m, Z2 2m" in report
-    assert "Athlete RPE: 9" in report
-    assert "Heavy legs" in report
+    expected_facts = [
+        "Prescription: 4 x 8 min @ 100% FTP",
+        "duration 372 s",
+        "power 231 W",
+        "HR 171 bpm",
+        "cadence 79 rpm",
+        "power zones Z1 1m, Z2 2m",
+        "HR zones Z1 0m, Z2 2m",
+        "pace zones Z1 1m, Z2 2m",
+        "Athlete RPE: 9",
+        "Heavy legs",
+    ]
+    assert all(fact in report for fact in expected_facts)
     assert "adherence" not in report.lower()
 
 
@@ -83,6 +85,17 @@ def test_history_totals_deduplicate_ids_and_keep_unknown_load() -> None:
 
     report = render_history(history, as_of=date(2026, 12, 22), depth=ContextDepth.STANDARD)
 
-    assert "2026 Ride: 1 activities, 1.0 h, 20.0 km" in report
-    assert "2026 Run: 1 activities, 1.0 h, 5.0 km" in report
+    assert "2026 Ride: 1 activities, 1.0 h, 20.0 km (1/1 known)" in report
+    assert "2026 Run: 1 activities, 1.0 h, 5.0 km (1/1 known)" in report
     assert "load unavailable" in report
+
+
+def test_annual_distance_labels_missing_recordings() -> None:
+    """Annual distance states how many activity records supplied a value."""
+    known = _activity("2026-03-01", "known", "Run", 5.0)
+    unknown = _activity("2026-03-02", "unknown", "Run")
+    history = TrainingHistory([known, unknown], date(2026, 1, 1), date(2026, 12, 22))
+
+    report = render_history(history, as_of=date(2026, 12, 22), depth=ContextDepth.STANDARD)
+
+    assert "2026 Run: 2 activities, 2.0 h, 5.0 km (1/2 known)" in report

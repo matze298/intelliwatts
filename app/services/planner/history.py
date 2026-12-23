@@ -91,8 +91,13 @@ def _annual_summary(activities: list[ParsedActivity], as_of: date) -> str:
             groups.setdefault((activity.date[:4], activity.type), []).append(activity)
     for (year, sport), rows in sorted(groups.items()):
         hours = sum(row.duration_h for row in rows)
-        distance = sum(row.distance_km or 0 for row in rows)
-        lines.append(f"- {year} {sport}: {len(rows)} activities, {hours:.1f} h, {distance:.1f} km")
+        known_distance = [row.distance_km for row in rows if row.distance_km is not None]
+        distance = (
+            f", {sum(known_distance):.1f} km ({len(known_distance)}/{len(rows)} known)"
+            if known_distance
+            else ", distance unavailable"
+        )
+        lines.append(f"- {year} {sport}: {len(rows)} activities, {hours:.1f} h{distance}")
     return "\n".join(lines)
 
 

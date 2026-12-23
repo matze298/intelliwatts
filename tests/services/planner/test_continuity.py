@@ -304,8 +304,8 @@ async def test_revision_prompt_refreshes_previous_week_plan(session: Session) ->
     # THEN the revision contains an up-to-date, explicitly planned earlier week
     fresh.assert_awaited_once()
     fresh_call = fresh.await_args_list[0]
-    assert fresh_call.kwargs["previous_week"].plan.id == previous_plan.id
-    assert fresh_call.kwargs["previous_week"].delivery.status == WorkoutDeliveryStatus.PUBLISHED
+    assert fresh_call.kwargs["options"].previous_week.plan.id == previous_plan.id
+    assert fresh_call.kwargs["options"].previous_week.delivery.status == WorkoutDeliveryStatus.PUBLISHED
     latest = result["prompt"][-1]["content"]
     assert "Latest observed activity" in latest
     assert "PRECEDING WEEK SAVED PLAN — PLANNED ONLY" in latest
