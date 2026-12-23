@@ -12,7 +12,7 @@ import requests
 from app.intervals.parser.activity import parse_activity
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from app.intervals.client import IntervalsClient
     from app.intervals.parser.activity import ParsedActivity
@@ -58,7 +58,13 @@ def select_sessions(history: TrainingHistory, depth: ContextDepth) -> list[Parse
     return activities[:session_limit]
 
 
-def render_history(history: TrainingHistory, *, as_of: date, depth: ContextDepth) -> str:
+def render_history(
+    history: TrainingHistory,
+    *,
+    as_of: date,
+    depth: ContextDepth,
+    prescriptions: Mapping[str, str] | None = None,
+) -> str:
     """Render factual annual, weekly, monthly and session summaries.
 
     Returns:
@@ -71,8 +77,11 @@ def render_history(history: TrainingHistory, *, as_of: date, depth: ContextDepth
         f"Provider request: {history.requested_from} through {history.requested_through}. Earlier coverage and unreturned activities are unknown.",
         _annual_summary(activities, as_of),
         _weekly_summary(activities, as_of, week_count),
-        "Recent individual sessions:\n"
-        + "\n".join(render_session(activity) for activity in select_sessions(history, depth)),
+        "[P1] Recent individual sessions:\n"
+        + "\n".join(
+            render_session(activity, prescription=(prescriptions or {}).get(activity.activity_id or ""))
+            for activity in select_sessions(history, depth)
+        ),
         _monthly_summary(activities, as_of, month_count),
     ]
     if history.incomplete_ranges:

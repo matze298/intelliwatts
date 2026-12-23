@@ -41,7 +41,6 @@ from app.services.planner.history import (
     ContextDepth,
     enrich_selected_sessions,
     render_history,
-    render_session,
     select_sessions,
 )
 from app.services.planner.manual import parse_manual_response
@@ -88,10 +87,7 @@ async def _historical_prompt_evidence(client: IntervalsClient, phase_id: UUID, a
     selected = select_sessions(history, depth)
     with Session(engine) as session:
         prescriptions = load_prescriptions(session, phase_id=phase_id, activities=selected)
-    rows = [
-        render_session(activity, prescription=prescriptions.get(activity.activity_id or "")) for activity in selected
-    ]
-    return "\n\n".join((render_history(history, as_of=as_of, depth=depth), *rows))
+    return render_history(history, as_of=as_of, depth=depth, prescriptions=prescriptions)
 
 
 def _report(progress: ProgressCallback | None, message: str) -> None:
