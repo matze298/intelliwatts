@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
+
+import requests
 
 from app.intervals.analysis import compute_analysis
 from app.intervals.models import AnalysisFetchWindow
@@ -13,6 +16,7 @@ from app.intervals.parser.wellness import parse_wellness_list
 if TYPE_CHECKING:
     from app.intervals.client import IntervalsClient
     from app.intervals.models import AnalysisResult
+    from app.intervals.parser.activity import ParsedActivity
 
 
 def get_analysis(
@@ -47,4 +51,39 @@ def get_analysis(
             activities_returned=len(raw_activities),
             wellness_returned=len(raw_wellness),
         ),
+    )
+
+
+@dataclass(frozen=True)
+class TrainingHistory:
+    """Historical activity summaries and the date range requested."""
+
+    activities: list[ParsedActivity]
+    requested_from: date
+    requested_through: date
+    incomplete_ranges: tuple[tuple[date, date, str], ...] = ()
+
+
+def load_history(client: IntervalsClient, *, as_of: date) -> TrainingHistory:
+    """Load available activity summaries across the supported history window.
+
+    Returns:
+        Parsed activities and the inclusive range requested from Intervals.icu.
+
+    """
+    requested_from = date(1970, 1, 1)
+    days = (as_of - requested_from).days
+    try:
+        raw_activities = client.activities(days=days, as_of=as_of)
+    except requests.RequestException as exc:
+        return TrainingHistory(
+            activities=[],
+            requested_from=requested_from,
+            requested_through=as_of,
+            incomplete_ranges=((requested_from, as_of, str(exc)[:160] or "provider request failed"),),
+        )
+    return TrainingHistory(
+        activities=parse_activities(raw_activities),
+        requested_from=requested_from,
+        requested_through=as_of,
     )

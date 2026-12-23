@@ -3,7 +3,7 @@
 import logging
 from typing import TYPE_CHECKING
 
-from app.intervals.parser.activity import parse_activities
+from app.intervals.parser.activity import parse_activities, parse_activity
 
 if TYPE_CHECKING:
     from _pytest.logging import LogCaptureFixture
@@ -160,3 +160,21 @@ def test_parse_activity_rejects_malformed_paired_event_id() -> None:
     # THEN each activity remains valid but its malformed event link is absent
     assert len(parsed) == len(records)
     assert [activity.paired_event_id for activity in parsed] == [None] * len(records)
+
+
+def test_parse_activity_preserves_available_interval_feedback() -> None:
+    """Parsed activity detail retains source intervals and athlete feedback."""
+    activity = parse_activity({
+        "id": "ride-1",
+        "start_date_local": "2026-12-20T08:00:00",
+        "moving_time": 3600,
+        "type": "Ride",
+        "icu_intervals": [{"type": "WORK", "average_watts": 231}],
+        "icu_rpe": 9,
+        "athlete_comments": "Heavy legs",
+    })
+
+    assert activity is not None
+    assert activity.intervals == [{"type": "WORK", "average_watts": 231}]
+    assert activity.rpe == 9
+    assert activity.athlete_comment == "Heavy legs"

@@ -48,6 +48,7 @@
                 <input type="hidden" name="mode" value="{{ mode }}">
                 <input type="hidden" name="feedback" value="{{ feedback }}">
                 <input type="hidden" name="max_hours" value="{{ weekly_hours }}">
+                <input type="hidden" name="context_depth" value="{{ context_depth|default('standard') }}">
                 <input type="hidden" name="max_sessions" value="{{ weekly_sessions }}">
                 <input type="hidden" name="available_days_present" value="1">
                 {% for day in available_days %}

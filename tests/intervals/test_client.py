@@ -213,3 +213,18 @@ def test_workout_publish_accepts_matching_returned_local_date(requests_mock: Moc
         ],
     )
     assert client.publish_workout_events(payload)[0]["start_date_local"] == "2026-11-10T00:00:00"
+
+
+def test_activity_detail_requests_provider_intervals(requests_mock: Mocker) -> None:
+    """Activity details request provider interval summaries for an identified activity."""
+    client = IntervalsClient(api_key="test_key", athlete_id="test_id")
+    matcher = requests_mock.get(
+        f"{BASE_URL}/activity/a-1",
+        json={"id": "a-1", "icu_intervals": [{"type": "WORK", "average_watts": 231}]},
+    )
+
+    detail = client.activity_detail("a-1")
+
+    assert detail["icu_intervals"][0]["average_watts"] == 231
+    assert matcher.last_request is not None
+    assert matcher.last_request.qs["intervals"] == ["true"]

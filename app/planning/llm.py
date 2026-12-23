@@ -53,6 +53,25 @@ class LLMResponse:
     workouts: list[dict[str, object]] = field(default_factory=list)
 
 
+def clarification_question(response: LLMResponse) -> str | None:
+    """Extract a marked question and reject mixed question and plan output.
+
+    Returns:
+        The question text, or None for a normal plan.
+
+    Raises:
+        ValueError: If a marked question has no text or includes workouts.
+    """
+    marker = "[CLARIFY]"
+    if not response.plan.startswith(marker):
+        return None
+    question = response.plan.removeprefix(marker).strip()
+    if not question or response.workouts:
+        msg = "A clarification response must contain a question and no workouts."
+        raise ValueError(msg)
+    return question
+
+
 def generate_plan(
     language_model: LanguageModel,
     messages: list[dict[str, str]],

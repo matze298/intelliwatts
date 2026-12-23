@@ -16,6 +16,7 @@ Output:
 - `plan_markdown`: each day with purpose, duration/intensity, rationale and practical fueling.
 - `workouts`: one structured cycling workout per prescribed training day (no rest days). Use interval minutes, FTP percentage ranges (e.g. `85-95` or `Ramp 50-60`), and optional cadence.
 - Do not invent athlete data, illness, or scheduled commitments.
+- If a missing fact could materially change the prescription, ask one focused question before drafting. Return `plan_markdown` beginning with `[CLARIFY]` followed by the question, and an empty `workouts` list. Otherwise draft normally. When athlete clarification text is present, use it and draft normally.
 """
 
 USER_PROMPT = """
@@ -38,11 +39,12 @@ def user_prompt(
         The final prompt string.
     """
     sections = [
-        "Training Constraints:\n" + constraints.strip(),
-        "Weekly Brief:\n" + weekly_brief.strip(),
-        "Coach Context:\n" + coach_context.strip(),
+        "Apply evidence from hard constraints through current decisions, supporting trends, then historical background. Missing evidence is unknown.",
+        "[P0] Athlete constraints:\n" + constraints.strip(),
+        "[P1] Current goals and planning brief:\n" + weekly_brief.strip(),
+        "[P1-P3] Coach evidence:\n" + coach_context.strip(),
     ]
     if specialist_context.strip():
-        sections.append("Specialist Context:\n" + specialist_context.strip())
+        sections.append("[P2] Supporting evidence:\n" + specialist_context.strip())
     sections.append((task_prompt or USER_PROMPT).strip())
     return "\n\n".join(sections)

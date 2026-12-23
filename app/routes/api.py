@@ -16,6 +16,7 @@ from app.models.plan import TrainingPlan
 from app.profile import get_profile
 from app.services.long_term_planner import generate_long_term_plan_for_user
 from app.services.planner import generate_weekly_plan, get_or_create_active_phase, update_training_plan
+from app.services.planner.history import ContextDepth
 from app.services.workout_delivery import publish_workout_delivery
 from app.utils.datetime import get_monday
 
@@ -29,6 +30,15 @@ class UpdatePlanRequest(BaseModel):
     """Request model for updating a training plan."""
 
     feedback: str
+    context_depth: ContextDepth = ContextDepth.STANDARD
+    clarification: str = ""
+
+
+class GeneratePlanRequest(BaseModel):
+    """Optional planning context controls for weekly generation."""
+
+    context_depth: ContextDepth = ContextDepth.STANDARD
+    clarification: str = ""
 
 
 class WorkoutPublishResponse(TypedDict):
@@ -40,13 +50,18 @@ class WorkoutPublishResponse(TypedDict):
 
 
 @router.post("/generate-plan")
-async def generate_plan_api(user: Annotated[User, Depends(get_profile)]) -> dict[str, Any]:
+async def generate_plan_api(
+    user: Annotated[User, Depends(get_profile)], request: GeneratePlanRequest | None = None
+) -> dict[str, Any]:
     """Generates the weekly plan.
 
     Returns:
         The weekly plan and summary.
     """
-    return await generate_weekly_plan(user=user)
+    controls = request or GeneratePlanRequest()
+    return await generate_weekly_plan(
+        user=user, context_depth=controls.context_depth, clarification=controls.clarification
+    )
 
 
 @router.post("/update-plan")
@@ -56,7 +71,12 @@ async def update_plan_api(request: UpdatePlanRequest, user: Annotated[User, Depe
     Returns:
         The updated weekly plan and summary.
     """
-    return await update_training_plan(user=user, feedback=request.feedback)
+    return await update_training_plan(
+        user=user,
+        feedback=request.feedback,
+        context_depth=request.context_depth,
+        clarification=request.clarification,
+    )
 
 
 @router.post("/long-term-plan")

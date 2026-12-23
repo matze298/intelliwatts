@@ -16,6 +16,7 @@ from app.services.planner.continuity import (
     MAX_PLAN_NARRATIVE_CHARS,
     AdherenceEvidenceInput,
     format_previous_week_plan,
+    load_prescriptions,
     load_previous_week_plan_context,
 )
 from app.services.planner.orchestrator import generate_weekly_plan, update_training_plan
@@ -69,7 +70,7 @@ def _published_delivery(plan: TrainingPlan) -> WorkoutDelivery:
     )
 
 
-def _linked_activity(event_id: str | None) -> ParsedActivity:
+def _linked_activity(event_id: str | None, *, activity_id: str = "ride-123") -> ParsedActivity:
     return ParsedActivity(
         date="2026-11-12",
         duration_h=1.0,
@@ -83,7 +84,7 @@ def _linked_activity(event_id: str | None) -> ParsedActivity:
         elevation_gain=350.0,
         hr_zone_times=None,
         power_zone_times=None,
-        activity_id="ride-123",
+        activity_id=activity_id,
         paired_event_id=event_id,
     )
 
@@ -303,8 +304,8 @@ async def test_revision_prompt_refreshes_previous_week_plan(session: Session) ->
     # THEN the revision contains an up-to-date, explicitly planned earlier week
     fresh.assert_awaited_once()
     fresh_call = fresh.await_args_list[0]
-    assert fresh_call.kwargs["previous_week"].plan.id == previous_plan.id
-    assert fresh_call.kwargs["previous_week"].delivery.status == WorkoutDeliveryStatus.PUBLISHED
+    assert fresh_call.kwargs["options"].previous_week.plan.id == previous_plan.id
+    assert fresh_call.kwargs["options"].previous_week.delivery.status == WorkoutDeliveryStatus.PUBLISHED
     latest = result["prompt"][-1]["content"]
     assert "Latest observed activity" in latest
     assert "PRECEDING WEEK SAVED PLAN — PLANNED ONLY" in latest
@@ -355,3 +356,24 @@ async def test_revision_prompt_reports_adherence_unavailable_on_provider_error(s
     # THEN the revision explicitly states that fresh evidence is unavailable
     latest = result["prompt"][-1]["content"]
     assert "Fresh Intervals.icu context unavailable" in latest
+
+
+def test_load_prescriptions_matches_only_stable_published_event_ids() -> None:
+    """Two same-day activities do not share recipes without matching event IDs."""
+    phase_id = uuid.uuid4()
+    plan = _previous_week_plan(phase_id)
+    delivery = _published_delivery(plan)
+    delivery.published_payload = [{"id": 88, "external_id": f"{plan.id}-0"}]
+    delivery.status = WorkoutDeliveryStatus.PUBLISHED
+    session = MagicMock()
+    session.exec.side_effect = [
+        MagicMock(all=MagicMock(return_value=[plan])),
+        MagicMock(all=MagicMock(return_value=[delivery])),
+    ]
+    matched = _linked_activity("88", activity_id="matched")
+    same_day = _linked_activity("89", activity_id="unmatched")
+
+    prescriptions = load_prescriptions(session, phase_id=phase_id, activities=[matched, same_day])
+
+    assert set(prescriptions) == {"matched"}
+    assert "Threshold build" in prescriptions["matched"]
