@@ -85,8 +85,8 @@ def test_history_totals_deduplicate_ids_and_keep_unknown_load() -> None:
 
     report = render_history(history, as_of=date(2026, 12, 22), depth=ContextDepth.STANDARD)
 
-    assert "2026 Ride: 1 activities, 1.0 h, 20.0 km (1/1 known)" in report
-    assert "2026 Run: 1 activities, 1.0 h, 5.0 km (1/1 known)" in report
+    assert "2026 Ride: 1 activities, 1.0 h, distance 20.0 km (1/1 known)" in report
+    assert "2026 Run: 1 activities, 1.0 h, distance 5.0 km (1/1 known)" in report
     assert "load unavailable" in report
 
 
@@ -98,4 +98,4 @@ def test_annual_distance_labels_missing_recordings() -> None:
 
     report = render_history(history, as_of=date(2026, 12, 22), depth=ContextDepth.STANDARD)
 
-    assert "2026 Run: 2 activities, 2.0 h, 5.0 km (1/2 known)" in report
+    assert "2026 Run: 2 activities, 2.0 h, distance 5.0 km (1/2 known)" in report
